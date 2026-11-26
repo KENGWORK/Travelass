@@ -18,7 +18,7 @@ Copied from `docs/superpowers/specs/2026-11-22-line-card-hierarchy-redesign-desi
 - Buttons: AT MOST ONE primary (`button style=primary`, fill primaryInk) per bubble; secondary = tappable box on primarySoft; destructive actions (`x_del`, `x_cancel`, `x_cancel_delete`, `x_conflict_drop`) are small muted underlined link text, never a button or tinted box.
 - Missing-fields expense card is STATIC (it is sent once and never re-sent mid-way): no ✓ rows, no counters; it shows only the fields missing when it is sent, in the fixed field order (amount -> currency -> payer -> split -> partner -> owed), a typed-answer hint row (`ถ้าเลือกหารไม่เท่า พิมพ์ ฝาก 20 ได้เลย` while the split is asked, `พิมพ์ตัวเลข เช่น 120` for the amount), `@asker` (L3), amount as L1, notices as a banner inside the card. (The earlier "answered rows move down" idea is superseded by Reply economy.)
 - Reply economy (the one deliberate behavior change; replies are already free of LINE quota, so this is about chat clutter and latency, at the cost of less visible progress): expense happy path = (1) one static question card, (2) the saved card. Every expense button and quick reply is a `postback` WITH `displayText` (label), so the user's own bubble echoes the choice. A tap on the draft card is silent while fields are missing; the bot replies only: (a) draft complete -> saved card; (b) a rejected typed answer (owed over total, amount <= 0) -> one short `ยังต้อง:` line with the notice; `ฝาก 0` re-sends the card (it holds the เปลี่ยนเป็นไม่หาร / ใส่ใหม่ buttons); (c) a typed answer that filled some but not all fields -> one `ยังต้อง: …` line with quick replies; (d) an old button after save/expiry -> one short stale line; (e) cancel/conflict prompts as before. A tap is silent only when every still-missing field is already covered by the card (`FlowData.shown`; owed counts as covered whenever the split was asked); otherwise one progress line. Unparseable text or `ทำต่อ` re-sends the current static card with a banner (self-heal).
-- Race mitigation: each tap is an idempotent field set; after writing, the session is re-read once and, if our value is missing (`bundleApplied`), re-applied on the fresh state and written again (max 3 attempts); the completion check reads fresh state and saves only if the session still exists. Residual risk (documented in the spec): a tap read before another tap's write but written after that tap's verification can be lost silently; self-heal shows the field as missing again.
+- Race mitigation: each tap is an idempotent field set; after writing, the session is re-read once and, if our value is missing (`bundleApplied`), re-applied on the fresh state and written again (max 3 attempts); every save re-reads the session and claims it (deletes it before the slow write) and skips if the expense is no longer pending, so a double-tap on the last field sends one saved card; a value the reducer ignores (unknown member) is not retried. No delayed second verification: a serverless handler may be frozen after it replies, an un-awaited timer is unsafe, and awaiting a sleep would add latency to every tap. Residual risk (documented in the spec; two taps that both read the session before either claims it can still both save): a tap read before another tap's write but written after that tap's verification can be lost silently; self-heal shows the field as missing again.
 - The draft card ignores the `v` revision (only the expense id `e` is checked); every other step (prompts, editing a saved expense) still checks `v`.
 - One message per action: notices/banners live inside the card; plan overview, place bubble and transport list take a `notice`; the quick-info detail is one card (the plain-text value follow-up is removed; flagged in the spec so the user can veto). Still multi-message because asked for: photo albums, full-note texts, long text parts.
 - Emoji: none decorative in card bodies except functional status/type icons and strings existing tests assert (kept verbatim).
@@ -39,6 +39,8 @@ Plan-level rules:
 3. **Ambiguity prompt and expense edit/cancel/conflict prompts** become Flex cards (spec lists them); postback data is unchanged and each button gets `displayText = label` like the old quick replies. Single-field questions stay text + quick reply.
 3a. **Reply economy vs "one short text" for validation errors**: a rejected typed answer is one short text WITH quick replies (`ยังต้อง: …`), except `ฝาก 0`, which re-sends the card because only the card holds its two buttons. Unparseable text re-sends the card (self-heal) rather than a bare text.
 3b. **`rev` on the draft card**: `applyAnswer` keeps bumping `rev` (still used by prompts and editing a saved expense); only the check in the draft step is dropped, and `x_clear` is no longer rendered but still accepted from old cards.
+3d. **Old ambiguity cards**: the card can be tapped hours later; a `ts` stamp in both postbacks + a 10-minute expiry in dispatch refuses stale taps (cards without `ts` never expire). A double tap inside the window is already safe because the second `amb_expense` meets a pending draft and becomes the conflict prompt.
+3e. **Silent-tap double save**: `saveOnce` re-reads the session, skips unless the same expense is still pending, deletes the session BEFORE the slow write (the session is the claim), and `saveDone(…, dropSession=false)` then does not delete it again; the residual window (two taps both reading before either deletes) is documented.
 3c. **Task order**: the user asked for kit -> reply economy -> visuals. Task 2 (static card + messages) and Task 3 (silent taps in the handler) are split so every commit is consistent (between them the handler still re-sends the static card after each tap). The cross-feature merges (plan/places/transport/quick info) are Task 10, after their builders were migrated.
 4. **Plan "ต่อไป" strip** needs the clock: `OverviewInput` gains optional `nowHHMM`; the plan handler passes it only when `live`.
 5. **Test-bound emoji strings** (`📍 …`, `💰 …`, `🔀 …`, `⚖️ หารหลายคน (แก้ในแอป)`, row icons, `📷`, `›`) are kept even though they contain emoji; only decorative ones nobody asserts are dropped.
@@ -412,6 +414,7 @@ export const CLAY = {
 import { PALETTE, TONES, type Tone } from "@/lib/line-palette";
 
 export type FlexNode = Record<string, unknown>;
+export type { Tone } from "@/lib/line-palette";
 type Opts = Record<string, unknown>;
 
 function keep<T>(items: (T | null | undefined | false)[]): T[] {
@@ -812,7 +815,7 @@ Replace the test `"is one flex bubble: title, how many are left, hint, cancel, t
     expect(t).toContain("@เก่ง");
     expect(t.some((s) => s.includes("เหลือ") || s.startsWith("✓"))).toBe(false);
     expect(actions(msgs[0]).map((a) => a.label)).toContain("🗑 ยกเลิก");
-    expect(msgs[0].altText).toBe("💸 120 HKD · ข้าว · เหลืออีก 2 อย่าง");
+    expect(msgs[0].altText).toBe("💸 120 HKD · ข้าว");
   });
 
   it("shows only the fields still missing, in the fixed field order", () => {
@@ -826,6 +829,9 @@ Replace the test `"is one flex bubble: title, how many are left, hint, cancel, t
     expect(texts(card(open)[0])).toContain("ถ้าเลือกหารไม่เท่า พิมพ์ ฝาก 20 ได้เลย");
     const answered = S("missing", { payer: "" }, { splitMode: "equal" });
     expect(texts(card(answered)[0])).not.toContain("ถ้าเลือกหารไม่เท่า พิมพ์ ฝาก 20 ได้เลย");
+    // a trip with one member offers only ไม่หาร, so the unequal hint would be a lie
+    const solo = card(S("missing", { payer: "", splits: [] }, { splitMode: undefined }), { ...env, members: ["เก่ง"] });
+    expect(texts(solo[0])).not.toContain("ถ้าเลือกหารไม่เท่า พิมพ์ ฝาก 20 ได้เลย");
   });
 ```
 
@@ -1255,7 +1261,8 @@ export function missingCard(st: FlowState, env: FlowEnv, cc: CardCtx, notice?: s
     ...draftHero(st),
     divider(),
     ...todo,
-    missing.includes("split") ? metaText("ถ้าเลือกหารไม่เท่า พิมพ์ ฝาก 20 ได้เลย") : null,
+    // Only where หารไม่เท่า is offered (a trip with a single member can only choose ไม่หาร).
+    missing.includes("split") && env.members.length > 1 ? metaText("ถ้าเลือกหารไม่เท่า พิมพ์ ฝาก 20 ได้เลย") : null,
     d.lockedSplits ? bodyText(splitLine(e, d)) : null,
     metaText('พิมพ์ตอบทีเดียวก็ได้ เช่น "HKD เก่ง หารเท่า"', { margin: "md" }),
   ]);
@@ -1264,7 +1271,7 @@ export function missingCard(st: FlowState, env: FlowEnv, cc: CardCtx, notice?: s
     tripLine(cc.tripName),
   ]);
   const title = cardTitle(st);
-  return [flexMessage(`${title} · เหลืออีก ${missing.length} อย่าง`.slice(0, 400), shell({ image: slipImage(e, cc.origin), body, footer }))];
+  return [flexMessage(title.slice(0, 400), shell({ image: slipImage(e, cc.origin), body, footer }))];
 }
 
 // The one short line sent when a typed answer filled some but not all fields (or was rejected):
@@ -1285,15 +1292,18 @@ export function stepMessages(st: FlowState, env: FlowEnv, cc: CardCtx, notice?: 
 ```
 Delete the old `infoLines`, old `shell`, `tripLine`, `savedCard`, `buttonRows`, `doneValue`, `doneRow`, `todoBody`, `todoRow`, `cardTitle`, `missingCard`, `stepMessages`, `FIELD_LABEL`, `visibleFields` (all replaced above). `Category` stays imported (used by `CATEGORY_EMOJI` and `footnote`). Remove any import eslint flags as unused (`primaryButton` is used by `decisionCard`).
 
-- [ ] **Step 4: Fix the handler-test strings** in `lib/line-handlers/expense.test.ts` (card text only; behavior is unchanged in this task)
+- [ ] **Step 4: Fix the handler-test strings** in `lib/line-handlers/expense.test.ts` (card text only; behavior is unchanged in this task). The altText no longer carries a counter, so `JSON.stringify` output has no `เหลือ` any more.
 
-- `"✅ บันทึกแล้ว"` -> `"✓ บันทึกแล้ว"` (first test).
-- In `"an incomplete entry is saved as a pending draft…"` replace `expect(o).toContain("เหลืออีก 2 อย่าง");` with `expect(o).not.toContain("เหลือ");`.
-- `"a partial typed answer re-sends the card with fewer rows left"`: replace `expect(out(reply)).toContain("เหลืออีก 1 อย่าง");` with `expect(out(reply)).toContain("f=split"); expect(out(reply)).not.toContain("f=currency");` (Task 3 rewrites this test again).
-- `"(a) …"`: `toContain("หารเท่า: โอคืน 270฿")` -> `toContain("270฿")` (keep the `not.toContain("⚖️ ไม่หาร")`).
-- `"(d) …"`: `toContain("120 HKD (~540฿)")` -> `toContain("≈ 540฿")`; `toContain("หารเท่า: โอคืน 270฿")` -> `toContain("270฿")`.
-- `"(f) …"` and `"editing a saved split …"`: `toContain("โอคืน 90฿")` -> `toContain("90฿")`.
-- Any assertion on `✏️ แก้` / `🗑 ลบ` labels: use `แก้ไข` / `ลบรายการ`; postback data checks do not change.
+First run `grep -n "✅ บันทึกแล้ว\|เหลืออีก\|โอคืน\|(~540฿)\|⚖️\|✏️ แก้\|🗑 ลบ" lib/line-handlers/expense.test.ts` and fix EVERY hit by these rules (at the time of writing the hits are lines ~117, 130, 145, 162, 222-223, 232-233, 243, 254, 397, 434, 456; test titles that only mention the old labels need no change):
+- every `toContain("✅ บันทึกแล้ว")` (lines ~117, 145, 434, 456) -> `toContain("✓ บันทึกแล้ว")`.
+- `"an incomplete entry is saved as a pending draft…"` (~130): replace `expect(o).toContain("เหลืออีก 2 อย่าง");` with `expect(o).not.toContain("เหลือ");`.
+- `"a partial typed answer re-sends the card with fewer rows left"` (~162): replace `expect(out(reply)).toContain("เหลืออีก 1 อย่าง");` with `expect(out(reply)).toContain("f=split"); expect(out(reply)).not.toContain("f=currency");` (Task 3 rewrites this test again).
+- `"120 → HKD → ยกเลิก → เก็บไว้ → ทำต่อ resumes with only the split row open"` (~397): delete `expect(out(reply)).toContain("เหลืออีก 1 อย่าง");` (the following `f=split` / `not f=currency&w` asserts stay).
+- `"(a) …"` (~222): `toContain("หารเท่า: โอคืน 270฿")` -> `toContain("270฿")` (keep the `not.toContain("⚖️ ไม่หาร")`).
+- `"(d) …"` (~232-233): `toContain("120 HKD (~540฿)")` -> `toContain("≈ 540฿")`; `toContain("หารเท่า: โอคืน 270฿")` -> `toContain("270฿")`.
+- `"(f) …"` and `"editing a saved split …"` (~243, 254): `toContain("โอคืน 90฿")` -> `toContain("90฿")`.
+- Any assertion on the old button labels `✏️ แก้` / `🗑 ลบ`: use `แก้ไข` / `ลบรายการ`; postback data checks do not change.
+Then `grep -rn "✅ บันทึกแล้ว\|✏️ แก้\|🗑 ลบ\|เหลืออีก" lib --include=*.test.ts` must show only test titles and the removed-flow strings (no assertion).
 
 - [ ] **Step 5: Run VERIFY**
 
@@ -1369,7 +1379,7 @@ describe("bundleApplied (lost-update check)", () => {
 
 In `lib/line-handlers/expense.test.ts`:
 
-1. Add imports: `import { readFlowSession, writeFlowSession } from "@/lib/line-session";` (the module is mocked, so these are the mock functions).
+1. Add imports: `afterEach` to the `vitest` import, `import { readFlowSession, writeFlowSession } from "@/lib/line-session";` (the module is mocked, so these are the mock functions) and `import { texts } from "@/lib/line-test-helpers";`.
 
 2. Replace the tests `"an incomplete entry is saved as a pending draft and asks everything missing in ONE card"`, `"buttons answer one field each and the last one saves"` and `"a partial typed answer re-sends the card with fewer rows left"` with:
 
@@ -1381,7 +1391,7 @@ In `lib/line-handlers/expense.test.ts`:
     expect((session()?.data as { rev: number }).rev).toBe(1);
     expect((session()?.data as { shown: string[] }).shown).toEqual(["currency", "split", "owed"]);
     const o = out(reply);
-    expect(o).not.toContain("เหลือ");
+    expect(texts(reply.mock.calls.at(-1)?.[0]).some((s) => s.includes("เหลือ"))).toBe(false);
     expect(o).toContain("f=currency");
     expect(o).toContain("f=split");
     expect(o).toContain('"displayText":"หารเท่า"');
@@ -1436,6 +1446,14 @@ Keep `"a button of another expense does nothing"` (it now sees a banner inside t
 
 ```ts
 describe("reply economy", () => {
+  // Keep the in-memory implementations so tests can wrap them and ALWAYS restore them (no leaking once-mocks).
+  const realRead = vi.mocked(readFlowSession).getMockImplementation();
+  const realWrite = vi.mocked(writeFlowSession).getMockImplementation();
+  afterEach(() => {
+    if (realRead) vi.mocked(readFlowSession).mockImplementation(realRead);
+    if (realWrite) vi.mocked(writeFlowSession).mockImplementation(realWrite);
+  });
+
   const three = () => {
     db.rows.members = [member("m1", "เก่ง"), member("m2", "โอ"), member("m3", "ต้น")] as unknown as Record<string, unknown>[];
   };
@@ -1541,41 +1559,101 @@ describe("reply economy", () => {
     expect(out(reply)).toContain("แนบรูปเข้ารายการที่ค้างแล้ว");
   });
 
-  it("LOST UPDATE: a parallel writer overwrote the session right after our write → we re-apply and write again, still silent", async () => {
+  it("typed ทำต่อ mid-flow (flow_answer) re-sends the static card, never just a progress line", async () => {
     await say("120 ข้าว");
-    const id = expenses()[0].id;
-    const real = vi.mocked(writeFlowSession).getMockImplementation();
-    if (!real) throw new Error("writeFlowSession mock has no implementation");
-    const writesBefore = vi.mocked(writeFlowSession).mock.calls.length;
-    vi.mocked(writeFlowSession).mockImplementationOnce(async (s, now) => {
-      await real(s, now);
-      const clobbered = { ...(db.sessions.get(KEY) as Record<string, unknown>) };
-      clobbered.data = { ...(clobbered.data as Record<string, unknown>), currencyConfirmed: undefined };
-      db.sessions.set(KEY, clobbered);
-    });
-    const reply = await tap({ a: "x_set", f: "currency", w: "HKD", e: id, v: "1" });
-    expect(reply).not.toHaveBeenCalled();
-    expect((session()?.data as Record<string, unknown>).currencyConfirmed).toBe(true);
-    expect(vi.mocked(writeFlowSession).mock.calls.length - writesBefore).toBe(2);
-    expect(expenses()[0]).toMatchObject({ currency: "HKD", pending: true });
+    const reply = await answer("ทำต่อ");
+    expect(reply.mock.calls).toHaveLength(1);
+    expect(out(reply)).toContain("f=currency");
+    expect(out(reply)).toContain("f=split");
   });
 
-  it("the completion check reads fresh state: if another tap already saved, a late tap neither saves twice nor replies", async () => {
+  it("typed ทำต่อ on a draft that is already complete saves it (flow_answer)", async () => {
+    db.rows.expenses = [DONE({ id: "p1", pending: true, splits: [] })];
+    db.sessions.set(KEY, {
+      id: KEY, trip_id: "t1", expense_id: "p1", step: "missing", updated_at: NOW.toISOString(),
+      data: { asker: "เก่ง", currencyConfirmed: true, splitMode: "none", rev: 3 },
+    });
+    const reply = await answer("ทำต่อ");
+    expect(reply.mock.calls).toHaveLength(1);
+    expect(out(reply)).toContain("✓ บันทึกแล้ว");
+    expect(expenses()[0].pending).toBe(false);
+    expect(session()).toBeUndefined();
+  });
+
+  it("a button for a member that does not exist is rejected ONCE: one stale line, a single write, no retries", async () => {
+    await say("120 ข้าว");
+    const writes = vi.mocked(writeFlowSession).mock.calls.length;
+    const reply = await tap({ a: "x_set", f: "payer", w: "ผี", ...live() });
+    expect(reply.mock.calls).toHaveLength(1);
+    expect(out(reply)).toContain("ปุ่มนี้หมดอายุแล้ว");
+    expect(vi.mocked(writeFlowSession).mock.calls.length - writes).toBe(1);
+    expect(expenses()[0].payer).toBe("เก่ง");
+  });
+
+  it("double-tapping the LAST field produces exactly one saved card (the second tap is stale)", async () => {
     await say("120 ข้าว");
     const id = expenses()[0].id;
     await tap({ a: "x_set", f: "currency", w: "HKD", e: id, v: "1" });
-    vi.mocked(readFlowSession).mockImplementationOnce(async (key: string) => db.sessions.get(key) ?? null); // first read = the tap's own
-    // the second read (after our write) finds the session gone: someone else saved first
-    vi.mocked(readFlowSession).mockImplementationOnce(async () => {
-      db.sessions.delete(KEY);
-      return null;
+    const first = await tap({ a: "x_set", f: "split", w: "equal", e: id, v: "1" });
+    const second = await tap({ a: "x_set", f: "split", w: "equal", e: id, v: "1" });
+    expect(out(first)).toContain("✓ บันทึกแล้ว");
+    expect(second.mock.calls).toHaveLength(1);
+    expect(out(second)).toContain("ปุ่มนี้หมดอายุแล้ว");
+    expect(out(second)).not.toContain("✓ บันทึกแล้ว");
+    expect(expenses()).toHaveLength(1);
+  });
+
+  it("CLAIM: if another tap already took the session when we are about to save, we neither save nor reply", async () => {
+    await say("120 ข้าว");
+    const id = expenses()[0].id;
+    await tap({ a: "x_set", f: "currency", w: "HKD", e: id, v: "1" });
+    if (!realRead) throw new Error("readFlowSession mock has no implementation");
+    let reads = 0;
+    // read #1 = handlePostback's own, read #2 = saveOnce's fresh check: the other tap's save already deleted the session
+    vi.mocked(readFlowSession).mockImplementation(async (key, now) => (++reads === 2 ? null : realRead(key, now)));
+    const reply = await tap({ a: "x_set", f: "split", w: "equal", e: id, v: "1" });
+    expect(reply).not.toHaveBeenCalled();
+    expect(expenses()[0].pending).toBe(true);
+  });
+
+  it("an already saved (not pending) expense is never saved or announced twice", async () => {
+    await say("120 ข้าว");
+    const id = expenses()[0].id;
+    await tap({ a: "x_set", f: "currency", w: "HKD", e: id, v: "1" });
+    if (!realRead) throw new Error("readFlowSession mock has no implementation");
+    let reads = 0;
+    vi.mocked(readFlowSession).mockImplementation(async (key, now) => {
+      if (++reads === 2) (db.rows.expenses[0] as { pending: boolean }).pending = false; // saved by a parallel tap just now
+      return realRead(key, now);
     });
     const reply = await tap({ a: "x_set", f: "split", w: "equal", e: id, v: "1" });
     expect(reply).not.toHaveBeenCalled();
   });
+
+  it("LOST UPDATE: a parallel writer overwrote the session right after our write → we re-apply and write again, still silent", async () => {
+    await say("120 ข้าว");
+    const id = expenses()[0].id;
+    if (!realWrite) throw new Error("writeFlowSession mock has no implementation");
+    const before = vi.mocked(writeFlowSession).mock.calls.length;
+    let writes = 0;
+    vi.mocked(writeFlowSession).mockImplementation(async (s, now) => {
+      await realWrite(s, now);
+      if (++writes === 1) {
+        // a parallel tap read the old state and writes it back over ours
+        const clobbered = { ...(db.sessions.get(KEY) as Record<string, unknown>) };
+        clobbered.data = { ...(clobbered.data as Record<string, unknown>), currencyConfirmed: undefined };
+        db.sessions.set(KEY, clobbered);
+      }
+    });
+    const reply = await tap({ a: "x_set", f: "currency", w: "HKD", e: id, v: "1" });
+    expect(reply).not.toHaveBeenCalled();
+    expect((session()?.data as Record<string, unknown>).currencyConfirmed).toBe(true);
+    expect(vi.mocked(writeFlowSession).mock.calls.length - before).toBe(2);
+    expect(expenses()[0]).toMatchObject({ currency: "HKD", pending: true });
+  });
 });
 ```
-Notes for the executor: `makeCtx`, `member`, `db`, `KEY`, `say`, `answer`, `tap`, `out`, `live`, `session`, `expenses`, `rev`, `textCtx` already exist in this file; `readFlowSession` is only used by the last test (import it together with `writeFlowSession`). The last test relies on the handler reading the session exactly twice per tap (once in `current()` at the start, once after our write); if the count differs after your implementation, adjust the number of `mockImplementationOnce` calls, not the assertion.
+Notes for the executor: `makeCtx`, `member`, `db`, `KEY`, `NOW`, `DONE`, `say`, `answer`, `tap`, `out`, `live`, `session`, `expenses`, `rev`, `textCtx` already exist in this file. The wrappers use `mockImplementation` with a read/write counter (not `mockImplementationOnce`) and the `afterEach` above restores the in-memory implementations, so nothing leaks into later tests; they need no casts because `getMockImplementation()` is typed by the real module signatures. The CLAIM tests rely on the handler reading the session exactly twice for a tap that completes the draft (once in `handlePostback`, once in `saveOnce`); if your count differs, change the `=== 2` (never loosen the assertions).
 
 5. Run the whole file once: `npx vitest run lib/line-handlers/expense.test.ts`. Remaining failures are tests written against the old "every tap replies" behavior. Fix them by these rules only (never loosen a postback-data assertion): a tap/typed answer that leaves a draft incomplete no longer replies with a card (assert state instead, or the `ยังต้อง:` line for typed answers); a typed answer that completes still replies with the saved card; tests on edit/delete/cancel/conflict prompts are unchanged.
 
@@ -1742,9 +1820,16 @@ async function show(ctx: HandlerCtx, trip: Trip, st: FlowState, env: FlowEnv, no
 // session and send the saved card. Also the path of a one-line complete entry.
 // `st` is the state AFTER the answer (outcome.state): finalize, the rate fetch
 // and the saved card all use its data (splitMode, owedAmount, currencyConfirmed...).
-async function saveDone(ctx: HandlerCtx, trip: Trip, st: FlowState, env: FlowEnv, lead: FlexNode[] = []): Promise<void> {
+async function saveDone(
+  ctx: HandlerCtx,
+  trip: Trip,
+  st: FlowState,
+  env: FlowEnv,
+  lead: FlexNode[] = [],
+  dropSession = true, // false when saveOnce already claimed (deleted) the session
+): Promise<void> {
   const ready = finalize(await withFreshRate(st), env.members);
-  await Promise.all([updateRow<Expense>("expenses", ready.expense.id, ready.expense), deleteFlowSession(ctx.userKey)]);
+  await Promise.all([updateRow<Expense>("expenses", ready.expense.id, ready.expense), dropSession ? deleteFlowSession(ctx.userKey) : Promise.resolve()]);
   await ctx.reply([...lead, savedCard(ready.expense, ready.data, ctx.origin, trip.name)]);
 }
 
@@ -1812,15 +1897,29 @@ async function replyProgress(ctx: HandlerCtx, env: FlowEnv, outcome: Extract<Out
   await ctx.reply([progressMessage(next, env, outcome.notice)]);
 }
 
+// Saves a draft from a silent tap, at most once. The session is the claim: it is read fresh and
+// deleted BEFORE the slow part (rate fetch, row write), so a second tap that completes the same
+// draft finds it gone (or the expense already saved) and stays silent. Residual risk: two taps that
+// both read the session before either deletes it can still both save (the window is one read).
+async function saveOnce(ctx: HandlerCtx, trip: Trip, st: FlowState, env: FlowEnv): Promise<void> {
+  const live = await current(ctx);
+  if (!live.st || live.st.expense.id !== st.expense.id || !live.st.expense.pending) return;
+  await deleteFlowSession(ctx.userKey);
+  return saveDone(ctx, trip, st, env, [], false);
+}
+
 // A button tap on the draft card. Idempotent field set, written silently; afterwards the session is
 // re-read once and, if a parallel tap overwrote our value, re-applied on the fresh state (bounded).
-// The completion check always reads fresh state. Speaks only to save, or when the answer made a
-// field necessary that the card never showed.
+// Every save goes through saveOnce (fresh existence + still-pending check). A value the reducer
+// ignores (unknown member, unsupported currency) is NOT retried: the button is stale. Speaks only to
+// save, or when the answer made a field necessary that the card never showed.
 async function applyTap(ctx: HandlerCtx, trip: Trip, st: FlowState, ans: Extract<Answer, { k: "set" }>, env: FlowEnv): Promise<void> {
   let base = st;
   for (let attempt = 0; attempt < MAX_TAP_ATTEMPTS; attempt++) {
     const outcome = applyAnswer(base, ans, env);
+    if (outcome.k === "saved") return saveOnce(ctx, trip, outcome.state, env);
     if (outcome.k !== "ask" || outcome.notice || outcome.state.step !== "missing") return runOutcome(ctx, trip, base, outcome, env);
+    if (!bundleApplied(outcome.state, ans.bundle)) return reopen(ctx, trip, st, env, MSG.staleButton);
     await persist(ctx, outcome.state, env, false);
     const fresh = await current(ctx);
     // Saved, cancelled or taken over by a parallel tap in the meantime: nothing left to do here.
@@ -1829,11 +1928,7 @@ async function applyTap(ctx: HandlerCtx, trip: Trip, st: FlowState, ans: Extract
     if (bundleApplied(base, ans.bundle)) break;
   }
   const done = settle(base, env.members);
-  if (done.k === "saved") {
-    // Only one of several racing taps may save: the session must still exist.
-    if (!(await readFlowSession(ctx.userKey, ctx.now))) return;
-    return saveDone(ctx, trip, done.state, env);
-  }
+  if (done.k === "saved") return saveOnce(ctx, trip, done.state, env);
   const covered = base.data.shown ?? [];
   if (missingFields(base.expense, base.data, env.members).every((f) => covered.includes(f))) return;
   await ctx.reply([progressMessage(base, env)]);
@@ -1892,8 +1987,11 @@ export async function handleRoute(ctx: HandlerCtx, route: Route): Promise<void> 
       const ans = interpretAnswer(st, text, env.members);
       // Not understood: send the current card again (self-heal) with the not-understood banner.
       if (!ans) return reopen(ctx, trip, st, env, reaskFor(st.step));
+      // ทำต่อ typed mid-flow: show the current static card again (or save a draft that is already complete).
+      if (ans.k === "resume" && st.step === "missing") return reopen(ctx, trip, st, env);
       const outcome = applyAnswer(st, ans, env);
-      if (isProgress(st, outcome)) return replyProgress(ctx, env, outcome);
+      // Only a typed field answer gets the one-line progress reply.
+      if (ans.k === "set" && isProgress(st, outcome)) return replyProgress(ctx, env, outcome);
       return runOutcome(ctx, trip, st, outcome, env);
     }
     case "flow_conflict": {
@@ -2713,7 +2811,7 @@ Replace the import block (lines 1-27) with:
 import type { ItineraryItem, Transport } from "@/lib/models/types";
 import { compact, postbackAction, uriAction, imageUrl, flexMessage, textMessage, quickReply, type FlexNode } from "@/lib/line-flex";
 import { PALETTE } from "@/lib/line-palette";
-import { actionStack, bodyText, chip, divider, heroText, linkText, metaText, panel, shell } from "@/lib/line-card-kit";
+import { actionStack, bodyText, chip, divider, heroText, linkText, metaText, panel, primaryButton, shell } from "@/lib/line-card-kit";
 import { mapButtons } from "@/lib/line-maps";
 import { thaiDateLabel, addDays } from "@/lib/line-date";
 import { formatDuration } from "@/lib/time";
@@ -2812,11 +2910,7 @@ Replace the part of `buildTransportList` from `const rows:` to the final `return
   ]);
 
   const footer = actionStack({
-    primary: null,
-    secondary:
-      remaining > 0
-        ? [secondaryButton(postbackAction("ดูต่อ", { a: "tr_list", d: back.d, q: back.q, n: p.page + 1 }))]
-        : [],
+    primary: remaining > 0 ? primaryButton(postbackAction("ดูต่อ", { a: "tr_list", d: back.d, q: back.q, n: p.page + 1 })) : null,
     nav:
       p.mode.kind === "day"
         ? [
@@ -2828,14 +2922,6 @@ Replace the part of `buildTransportList` from `const rows:` to the final `return
   return flexMessage(trunc(title, 400), shell({ size: "mega", body, footer }));
 }
 ```
-Add `primaryButton, secondaryButton` to the kit import and use `primary: remaining > 0 ? primaryButton(postbackAction("ดูต่アก"...` — to keep ONE emphasis rule ("ดูต่อ" was primary before), use instead:
-
-```ts
-    primary: remaining > 0 ? primaryButton(postbackAction("ดูต่อ", { a: "tr_list", d: back.d, q: back.q, n: p.page + 1 })) : null,
-    secondary: [],
-```
-(i.e. replace the `primary: null` / `secondary: remaining > 0 ? …` pair above with this primary line; secondaryButton is then not needed in this file's import.)
-
 Replace `chipsSection` and `buildTransportDetail` with:
 
 ```ts
@@ -2960,6 +3046,9 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
 
 ```ts
 describe("places card contract", () => {
+  const many: Place[] = sortPlaces(Array.from({ length: 25 }, (_, i) => r({ id: `r${i}`, name: `R${String(i).padStart(2, "0")}`, area: i % 2 ? "Mong Kok" : "TST" })));
+  const base = { origin: ORIGIN, kind: "r" as const, all: many, matched: many, filter: { query: "" } };
+
   it("bubbles keep one emphasis: ✓ ไปแล้ว is the only primary, ↩ ยังไม่ไป is a link", () => {
     const todo = buildPlaceBubble(ORIGIN, r({ id: "r1", name: "A", photo_ids: ["p1"], must_try: true }));
     const done = buildPlaceBubble(ORIGIN, r({ id: "r2", name: "B", visited: true }));
@@ -3087,6 +3176,15 @@ describe("info/notes card contract", () => {
     expectCardContract(card);
   });
 
+  it("the value shrinks with its length so a long address still fits", () => {
+    const long = "x".repeat(40);
+    const huge = "y".repeat(90);
+    const [mid] = buildQuickInfoDetail({ origin: ORIGIN, row: mkQuickInfo({ id: "q5", label: "ที่อยู่", value: long }) });
+    const [big] = buildQuickInfoDetail({ origin: ORIGIN, row: mkQuickInfo({ id: "q6", label: "ที่อยู่", value: huge }) });
+    expect(findNode(mid, (n) => n.text === long)?.size).toBe("xl");
+    expect(findNode(big, (n) => n.text === huge)?.size).toBe("lg");
+  });
+
   it("lists, big text, note detail and empty states satisfy the rules", () => {
     const rows = [mkQuickInfo({ id: "q1", label: "wifi", value: "abc12345" }), mkQuickInfo({ id: "q2", label: "tel", value: "999" })];
     expectCardContract([
@@ -3169,6 +3267,12 @@ function typeButtons(r: QuickInfo): FlexNode[] {
   }
 }
 
+// L1 is the value: as big as it fits (a short phone number xxl, a long address smaller).
+function valueSize(v: string): "xxl" | "xl" | "lg" {
+  const n = Array.from(v).length;
+  return n <= 24 ? "xxl" : n <= 60 ? "xl" : "lg";
+}
+
 export function buildQuickInfoDetail(p: { origin: string; row: QuickInfo }): FlexNode[] {
   const r = p.row;
   const photo = r.photo_ids[0];
@@ -3182,7 +3286,7 @@ export function buildQuickInfoDetail(p: { origin: string; row: QuickInfo }): Fle
     shell({
       size: "mega",
       image: photo ? zoomHero({ origin: p.origin, photoId: photo }) : undefined,
-      body: [metaText(qiLabel(r, false)), heroText(r.value || "(ว่าง)", { size: "xxl" })],
+      body: [metaText(qiLabel(r, false)), heroText(r.value || "(ว่าง)", { size: valueSize(r.value) })],
       footer,
     }),
   );
@@ -3253,10 +3357,10 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
 ### Task 9: Guide, menu and ambiguity prompt
 
 **Files:**
-- Modify: `lib/line-guide.ts`, `lib/line-menu.ts`
+- Modify: `lib/line-guide.ts`, `lib/line-menu.ts`, `lib/line-dispatch.ts`
 - Test: `lib/line-menu.test.ts`, `lib/line-guide.test.ts`, `lib/line-dispatch.test.ts`
 
-**Interfaces:** `buildGuideMessage(topic)`, `buildMenuMessage()`, `buildAmbiguityMessage(target, text)` keep their signatures; `buildAmbiguityMessage` now returns a Flex card (`type: "flex"`) with two postbacks (`amb_expense` primary, `amb_go` secondary); the question text is unchanged.
+**Interfaces:** `buildGuideMessage(topic)`, `buildMenuMessage()` keep their signatures; `buildAmbiguityMessage(target, text, now?: Date)` gains an optional clock: when given, both postbacks carry `ts` (the send time in base36 ms) and `lib/line-dispatch.ts` answers an `amb_expense` / `amb_go` tap older than 10 minutes with the short stale line `ปุ่มนี้หมดอายุแล้ว` instead of starting a surprise draft from an old card (a card without `ts` never expires, so cards already in chats keep working); `buildAmbiguityMessage` now returns a Flex card (`type: "flex"`) with two postbacks (`amb_expense` primary, `amb_go` secondary); the question text is unchanged.
 
 - [ ] **Step 1: Update tests**
 
@@ -3313,6 +3417,17 @@ describe("buildAmbiguityMessage", () => {
   });
 });
 ```
+Also in `lib/line-menu.test.ts`, inside the `describe("buildAmbiguityMessage")` above, add:
+
+```ts
+  it("stamps both postbacks with the send time when given a clock, and nothing otherwise", () => {
+    const now = new Date("2026-11-21T03:00:00Z");
+    const stamped = actions(buildAmbiguityMessage("booking", "ตั๋วรถ 50", now));
+    expect(stamped.map((a) => a.data.ts)).toEqual([now.getTime().toString(36), now.getTime().toString(36)]);
+    expect(actions(buildAmbiguityMessage("booking", "ตั๋วรถ 50")).every((a) => a.data.ts === undefined)).toBe(true);
+  });
+```
+
 `lib/line-guide.test.ts`: add `import { expectCardContract } from "./line-card-contract";` and append:
 
 ```ts
@@ -3388,13 +3503,58 @@ export function buildMenuMessage(): FlexNode {
   return flexMessage("เมนู TravelAss", { type: "carousel", contents: [expenseBubble(), viewBubble()] });
 }
 ```
-(`txt` and `compact` may be unused now — remove them from the import if eslint reports.) Keep `menuGoRoute` and the two `AMBIGUITY_*` constants unchanged, and replace `buildAmbiguityMessage` with:
+(`txt` and `compact` may be unused now — remove them from the import if eslint reports.)
+
+`lib/line-dispatch.ts`: the ambiguity reply passes the clock, and an old tap is refused. Replace `await ctx.reply([buildAmbiguityMessage(route.target, route.text)]);` with `await ctx.reply([buildAmbiguityMessage(route.target, route.text, ctx.now)]);`. Add above `dispatchPostback`:
 
 ```ts
-export function buildAmbiguityMessage(target: "booking" | "places" | "transport", text: string): FlexNode {
+const AMB_TTL_MS = 10 * 60 * 1000;
+
+// An ambiguity card can be tapped long after it was sent; an old one must not start a surprise draft.
+// A card without ts (sent before this change) never expires. Double taps inside the window are
+// already safe: the second expense tap finds the draft pending and becomes the conflict prompt.
+function ambExpired(data: PostbackData, now: Date): boolean {
+  const ts = parseInt(data.ts ?? "", 36);
+  return Number.isFinite(ts) && now.getTime() - ts > AMB_TTL_MS;
+}
+```
+and make the first line of both the `if (a === "amb_expense") {` and `if (a === "amb_go") {` blocks:
+
+```ts
+    if (ambExpired(data, base.now)) {
+      await base.reply([textMessage("ปุ่มนี้หมดอายุแล้ว")]);
+      return;
+    }
+```
+(`textMessage`, `PostbackData` and `base.now` already exist in that file.) Dispatch tests to add next to the existing amb tests (`NOW` is the file's fixed clock):
+
+```ts
+  it("an amb_expense / amb_go tap older than 10 minutes is refused with the stale line", async () => {
+    const old = (NOW.getTime() - 11 * 60 * 1000).toString(36);
+    const a = ctxFor(postbackEvent({ a: "amb_expense", ts: old, q: "ตั๋วรถ 50" }));
+    await dispatchEvent(a);
+    expect(expense.handleRoute).not.toHaveBeenCalled();
+    expect(a.reply).toHaveBeenCalledWith([textMessage("ปุ่มนี้หมดอายุแล้ว")]);
+    const b = ctxFor(postbackEvent({ a: "amb_go", t: "booking", ts: old, q: "ตั๋วรถ 50" }));
+    await dispatchEvent(b);
+    expect(booking.handleRoute).not.toHaveBeenCalled();
+  });
+
+  it("a fresh stamped tap still works", async () => {
+    const fresh = (NOW.getTime() - 60 * 1000).toString(36);
+    const ctx = ctxFor(postbackEvent({ a: "amb_expense", ts: fresh, q: "ตั๋วรถ 50" }));
+    await dispatchEvent(ctx);
+    expect(expense.handleRoute).toHaveBeenCalledWith(ctx, { kind: "expense_new", text: "ตั๋วรถ 50" });
+  });
+```
+(import `textMessage` from `./line-flex` in that test file if it is not already imported — it is used by the existing no-trip test.) Keep `menuGoRoute` and the two `AMBIGUITY_*` constants unchanged, and replace `buildAmbiguityMessage` with:
+
+```ts
+export function buildAmbiguityMessage(target: "booking" | "places" | "transport", text: string, now?: Date): FlexNode {
   const question = `บันทึกค่าใช้จ่าย หรือ ${AMBIGUITY_QUESTION[target]}?`;
-  const expense = postbackAction("💸 บันทึกค่าใช้จ่าย", { a: "amb_expense", q: text }, "💸 บันทึกค่าใช้จ่าย");
-  const go = postbackAction(AMBIGUITY_BUTTON[target], { a: "amb_go", t: target, q: text }, AMBIGUITY_BUTTON[target]);
+  const ts = now ? now.getTime().toString(36) : undefined; // lets dispatch expire an old card
+  const expense = postbackAction("💸 บันทึกค่าใช้จ่าย", { a: "amb_expense", ts, q: text }, "💸 บันทึกค่าใช้จ่าย");
+  const go = postbackAction(AMBIGUITY_BUTTON[target], { a: "amb_go", t: target, ts, q: text }, AMBIGUITY_BUTTON[target]);
   return flexMessage(
     question,
     shell({
@@ -3467,7 +3627,7 @@ Remove `txt` from imports (already removed above) and any unused import.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add lib/line-menu.ts lib/line-menu.test.ts lib/line-guide.ts lib/line-guide.test.ts lib/line-dispatch.test.ts
+git add lib/line-menu.ts lib/line-menu.test.ts lib/line-guide.ts lib/line-guide.test.ts lib/line-dispatch.ts lib/line-dispatch.test.ts
 git commit -m "feat(line): guide, menu and ambiguity cards by visual hierarchy
 
 Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
@@ -3534,7 +3694,7 @@ Handler tests:
 - `lib/line-handlers/plan.test.ts` `"index past the end → count message + overview"`: rename to `"index past the end → one overview with the count banner"` and replace the body expects with `expect(msgs).toHaveLength(1); expect(texts(msgs[0])).toContain("วันนี้มี 2 รายการ"); expect(texts(msgs[0])).toContain("Peak");`. `"a deleted item → message + that day's overview"`: replace the last three lines with `expect(msgs).toHaveLength(1); expect(texts(msgs[0])).toContain("รายการนี้ถูกลบไปแล้ว"); expect(texts(msgs[0])).toContain("Disney");`.
 - `lib/line-handlers/transport.test.ts` `"รอบต่อไป after the last departure → message + today's list"`: expect `msgs` `toHaveLength(1)` and `texts(msgs[0])` to contain `"วันนี้ไม่มีการเดินทางรอบถัดไปแล้ว"` (replace the two old expects).
 - `lib/line-handlers/places.test.ts` in the stale-visit test add `expect(msgs).toHaveLength(1);` after `const msgs = repliedMessages(ctx);`.
-- `lib/line-handlers/info.test.ts`: `"ข้อมูล wifi 5G → single detail + plain text …"`: rename to `"… → one detail card"`, expect `msgs` `toHaveLength(1)` and delete the `msgs[1]` expect. Leave the `qn_full` test (2 text parts) unchanged.
+- `lib/line-handlers/info.test.ts`: `"ข้อมูล wifi 5G → single detail + plain text …"`: rename to `"… → one detail card"`, expect `msgs` `toHaveLength(1)` and delete the `msgs[1]` expect. In `"qi_detail / qi_big / qi_photos"` replace `expect(repliedMessages(c1)[1]).toMatchObject({ text: "999" });` with `expect(repliedMessages(c1)).toHaveLength(1);`. Leave the `qn_full` test (2 text parts) unchanged. Afterwards `grep -n "\[1\]" lib/line-handlers/info.test.ts lib/line-info-messages.test.ts` must show no leftover reference to the removed follow-up text.
 
 - [ ] **Step 2: Run to verify failure**
 
@@ -3595,16 +3755,16 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
 ### Task 11: Remove the CLAY alias and update the how-to
 
 **Files:**
-- Modify: `lib/line-palette.ts`, `lib/line-flex.ts`, `lib/line-card-kit.test.ts`, `docs/line-bot-how-to.md`, `lib/line-plan-messages.ts` / `lib/line-view-kit.ts` (dead wrappers if unused)
+- Modify: `lib/line-palette.ts`, `lib/line-flex.ts`, `lib/line-flex.test.ts`, `lib/line-card-kit.test.ts`, `docs/line-bot-how-to.md`, `lib/line-plan-messages.ts` / `lib/line-view-kit.ts` (dead wrappers if unused)
 
 - [ ] **Step 1: Confirm nothing uses it**
 
 Run: `grep -rn "CLAY" lib app components --include=*.ts --include=*.tsx`
-Expected: only the definition in `lib/line-palette.ts`, the re-export in `lib/line-flex.ts`, and the alias test in `lib/line-card-kit.test.ts`. If anything else appears, migrate that file to `PALETTE` first.
+Expected: only the definition in `lib/line-palette.ts`, the re-export in `lib/line-flex.ts`, the alias test in `lib/line-card-kit.test.ts`, and `lib/line-flex.test.ts` (imports `CLAY` and uses `CLAY.ink`). `lib/line-plan-messages.test.ts` and `lib/line-transport-messages.test.ts` were already switched to `PALETTE` in Tasks 4 and 6. If anything else appears (grep tests too), migrate that file to `PALETTE` first.
 
 - [ ] **Step 2: Remove it**
 
-In `lib/line-palette.ts` delete the whole `CLAY` constant and its `@deprecated` doc comment. In `lib/line-flex.ts` delete the `import { CLAY } from "@/lib/line-palette";` and `export { CLAY };` lines and replace the header comment's second line with `// Colors live in lib/line-palette.ts (web app "Pastel Pop").`. In `lib/line-card-kit.test.ts` remove `CLAY` from the palette import and delete the test `"the deprecated CLAY alias points at palette values"`.
+In `lib/line-palette.ts` delete the whole `CLAY` constant and its `@deprecated` doc comment. In `lib/line-flex.ts` delete the `import { CLAY } from "@/lib/line-palette";` and `export { CLAY };` lines and replace the header comment's second line with `// Colors live in lib/line-palette.ts (web app "Pastel Pop").`. In `lib/line-card-kit.test.ts` remove `CLAY` from the palette import and delete the test `"the deprecated CLAY alias points at palette values"`. In `lib/line-flex.test.ts` remove `CLAY,` from the `./line-flex` import list, add `import { PALETTE } from "./line-palette";` and change line ~29 to `expect(txt("สวัสดี", { size: "sm", color: PALETTE.text })).toEqual({ type: "text", text: "สวัสดี", wrap: true, size: "sm", color: "#302a3d" });`.
 
 Dead wrappers: run `grep -rn "btnRow\|section(" lib --include=*.ts | grep -v test`. If `btnRow` has no caller outside its own file, delete it from `lib/line-plan-messages.ts` (keep `section`, still used by transport). Keep `export { btn }` re-exports only if something imports them (`grep -rn "{[^}]*\bbtn\b[^}]*} from" lib`); delete the unused ones.
 
@@ -3649,7 +3809,7 @@ Dead wrappers: run `grep -rn "btnRow\|section(" lib --include=*.ts | grep -v tes
 
 - [ ] **Step 4: Run VERIFY**
 
-Run: `npm test && npx tsc --noEmit && npx eslint lib/line-palette.ts lib/line-flex.ts lib/line-card-kit.test.ts lib/line-plan-messages.ts lib/line-view-kit.ts`
+Run: `npm test && npx tsc --noEmit && npx eslint lib/line-palette.ts lib/line-flex.ts lib/line-flex.test.ts lib/line-card-kit.test.ts lib/line-plan-messages.ts lib/line-view-kit.ts`
 Expected: PASS.
 
 - [ ] **Step 5: Commit**
