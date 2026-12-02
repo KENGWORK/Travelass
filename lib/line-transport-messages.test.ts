@@ -1,7 +1,9 @@
 // lib/line-transport-messages.test.ts
 import { describe, it, expect } from "vitest";
 import type { ItineraryItem, Transport } from "@/lib/models/types";
-import { CLAY, imageUrl } from "@/lib/line-flex";
+import { imageUrl } from "@/lib/line-flex";
+import { PALETTE } from "@/lib/line-palette";
+import { expectCardContract } from "@/lib/line-card-contract";
 import { thaiDateLabel } from "@/lib/line-date";
 import { buildTransportList, buildTransportDetail, buildPlanPicker, type TransportDetailInput } from "./line-transport-messages";
 import { texts, actions, labels, findNode, hasEmptyText, type Node } from "./line-test-helpers";
@@ -46,14 +48,14 @@ describe("buildTransportList", () => {
   it("multi-round row today: next round, arrival from duration, highlighted", () => {
     const row = rowFor(list(), "m1")!;
     expect(texts(row)).toEqual(expect.arrayContaining(["🚇", "10:30", "–11:00", "Central → Disneyland", "MTR · รอบถัดไป 10:30"]));
-    expect(row.backgroundColor).toBe(CLAY.nextBg);
+    expect(row.backgroundColor).toBe(PALETTE.primarySoft);
   });
 
   it("finished row today is grey and marked ผ่านไปแล้ว", () => {
     const row = rowFor(list(), "f1")!;
     expect(texts(row)).toEqual(expect.arrayContaining(["⛴", "08:00", "–08:20", "Ferry · ผ่านไปแล้ว"]));
     expect(row.backgroundColor).toBeUndefined();
-    expect(findNode(row, (n) => n.text === "Central → TST")?.color).toBe(CLAY.grayInk);
+    expect(findNode(row, (n) => n.text === "Central → TST")?.color).toBe(PALETTE.muted);
   });
 
   it("another day: no next-round or past markers", () => {
@@ -99,6 +101,21 @@ describe("buildTransportList", () => {
     expect(hasEmptyText(list())).toBe(false);
     expect(hasEmptyText(list({ transports: [tr({ from: "", to: "", mode: "" })] }))).toBe(false);
   });
+
+  it("today: a รอบถัดไป strip with the countdown sits above the rows", () => {
+    const t = texts(list());
+    expect(t).toContain("รอบถัดไป · อีก 30 นาที");
+    expect(t).toContain("10:30 Central → Disneyland");
+    expect(texts(list({ today: "2026-11-19" })).some((s) => s.startsWith("รอบถัดไป ·"))).toBe(false);
+  });
+
+  it("meets the card contract", () => {
+    expectCardContract([
+      list(),
+      list({ transports: [] }),
+      list({ mode: { kind: "search", query: "c" }, transports: [M1, B1] }),
+    ]);
+  });
 });
 
 describe("buildTransportDetail", () => {
@@ -116,7 +133,7 @@ describe("buildTransportDetail", () => {
     expect(findNode(msg, (n) => n.type === "text" && n.text === "09:00")?.decoration).toBe("line-through");
     const next = findNode(msg, (n) => n.type === "text" && n.text === "10:30")!;
     expect(next.weight).toBe("bold");
-    expect(next.color).toBe(CLAY.nextInk);
+    expect(next.color).toBe(PALETTE.primaryInk);
     expect(findNode(msg, (n) => n.type === "text" && n.text === "12:00")?.decoration).toBeUndefined();
     expect(texts(msg)).toContain("รอบถัดไป 10:30 · อีก 30 นาที");
   });
@@ -196,6 +213,17 @@ describe("buildTransportDetail", () => {
 
   it("a bare transport never emits an empty text node", () => {
     expect(hasEmptyText(buildTransportDetail({ ...BASE, t: tr({ id: "z", from: "", to: "", mode: "" }) }))).toBe(false);
+  });
+
+  it("L1 is the next-departure strip; no primary button; meets the contract", () => {
+    const msg = buildTransportDetail(BASE);
+    expect(findNode(msg, (n) => n.text === "รอบถัดไป 10:30 · อีก 30 นาที")?.color).toBe(PALETTE.primaryInk);
+    expect(findNode(msg, (n) => n.type === "button")).toBeUndefined();
+    expectCardContract([
+      msg,
+      buildTransportDetail({ ...BASE, nowHHMM: "13:00" }),
+      buildTransportDetail({ ...BASE, planItems: [item({ id: "it1" })], t: { ...M1, pickup_point: "Exit A", pickup_photo_ids: ["p1", "p2"], alt_option: "Taxi", price_amount: 15, price_currency: "HKD", price_thb: 67.5, notes: "x".repeat(200) } }),
+    ]);
   });
 });
 
