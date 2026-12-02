@@ -2,6 +2,9 @@ import { describe, it, expect } from "vitest";
 import { buildBookingList, buildBookingDetail, buildPlanPicker, buildBookingReply, describeBookingFilter } from "./line-booking-messages";
 import { allText, texts, actionsOf, postbacksOf, hasEmptyText, mkBooking, mkItem, mkTrip } from "./line-view.test-helpers";
 import { imageUrl } from "./line-flex";
+import { expectCardContract } from "./line-card-contract";
+import { PALETTE } from "./line-palette";
+import { findNode } from "./line-test-helpers";
 import { thaiDateLabel } from "./line-date";
 
 const ORIGIN = "https://app.test";
@@ -76,6 +79,10 @@ describe("buildBookingList", () => {
     const p2 = buildBookingList({ origin: ORIGIN, bookings: many, filter: { type: "car", query: "" }, page: 2, today: TODAY });
     expect(postbacksOf(p2).filter((p) => p.a === "bk_detail").map((p) => p.b)).toEqual(["x15", "x16"]);
   });
+
+  it("meets the card contract", () => {
+    expectCardContract(buildBookingList({ origin: ORIGIN, bookings: [flight, hotel], filter: ALL, page: 1, today: TODAY }));
+  });
 });
 
 describe("buildBookingDetail", () => {
@@ -146,6 +153,20 @@ describe("buildBookingDetail", () => {
   it("back button returns to the list with the same filter", () => {
     const msg = buildBookingDetail({ origin: ORIGIN, booking: hotel, filter: { type: "hotel", query: "icon" }, linked: [], today: TODAY, nowHHMM: NOW });
     expect(postbacksOf(msg)).toContainEqual({ a: "bk_list", t: "hotel", q: "icon" });
+  });
+
+  it("the ref is the L1: a centered xxl box; copy is the only primary; photos/plan/back are links", () => {
+    const msg = buildBookingDetail({ origin: ORIGIN, booking: rich, filter: ALL, linked: [mkItem({ id: "i1" })], today: TODAY, nowHHMM: NOW });
+    const ref = JSON.parse(JSON.stringify(msg)) as unknown;
+    expect(JSON.stringify(ref)).toContain('"text":"CX703"');
+    expect(findNode(msg, (n) => n.text === "CX703")).toMatchObject({ size: "xxl", align: "center", weight: "bold" });
+    expect(findNode(msg, (n) => n.type === "button")?.style).toBe("primary");
+    expect(findNode(msg, (n) => n.text === "อีก 3 วัน")?.color).toBe(PALETTE.primaryInk);
+    expectCardContract([
+      msg,
+      buildBookingDetail({ origin: ORIGIN, booking: hotel, filter: ALL, linked: [], today: TODAY, nowHHMM: NOW }),
+      buildBookingDetail({ origin: ORIGIN, booking: mkBooking({ id: "z", type: "car", vendor: "Taxi" }), filter: ALL, linked: [], today: TODAY, nowHHMM: NOW }),
+    ]);
   });
 });
 

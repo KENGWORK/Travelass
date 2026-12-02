@@ -4,7 +4,8 @@ import {
   tripNowHHMM, appUrl, emptyStateMessage, zoomHero, albumMessage, outOfRangeText, norm, splitLongText, longTextMessages,
 } from "./line-view-kit";
 import { actionsOf, allText, hasEmptyText, mkTrip } from "./line-view.test-helpers";
-import { imageUrl } from "./line-flex";
+import { imageUrl, flexMessage } from "./line-flex";
+import { expectCardContract } from "./line-card-contract";
 
 const ORIGIN = "https://app.test";
 
@@ -107,6 +108,13 @@ describe("flex helpers", () => {
     expect(allText(msg)).toContain("ทริปนี้ยังไม่มีการจอง");
     expect(actionsOf(msg).some((a) => a.type === "uri" && a.uri === "https://app.test/trips/t1/bookings")).toBe(true);
     expect(hasEmptyText(msg)).toBe(false);
+  });
+
+  it("emptyStateMessage has one primary open-app button and meets the contract", () => {
+    const msg = emptyStateMessage("ยังไม่มี", "https://app.test/x");
+    expectCardContract(msg);
+    expect(JSON.stringify(msg)).toContain('"style":"primary"');
+    expectCardContract(zoomHero({ origin: ORIGIN, photoId: "p1", badge: "⭐ ต้องลอง" }) && flexMessage("alt", { type: "bubble", hero: zoomHero({ origin: ORIGIN, photoId: "p1", badge: "⭐" }), body: { type: "box", layout: "vertical", contents: [{ type: "text", text: "x" }] } }));
   });
 
   it("zoomHero opens the full image and labels it", () => {

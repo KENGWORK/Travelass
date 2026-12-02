@@ -1,5 +1,8 @@
 // Shared pure helpers for the read-only LINE views (booking, places, quick info/notes).
-import { CLAY, compact, txt, uriAction, imageUrl, flexMessage, textMessage, buildPhotoAlbum, type FlexNode } from "@/lib/line-flex";
+import { compact, txt, uriAction, imageUrl, flexMessage, textMessage, buildPhotoAlbum, type FlexNode } from "@/lib/line-flex";
+import { EXTRA_COLORS, PALETTE } from "@/lib/line-palette";
+import { heroText, primaryButton, shell } from "@/lib/line-card-kit";
+export { btn } from "@/lib/line-card-kit";
 import { nowHHMMInTz, thaiDateLabel } from "@/lib/line-date";
 import type { Trip } from "@/lib/models/types";
 
@@ -58,23 +61,8 @@ export function appUrl(origin: string, tripId: string, path: string): string {
   return `${origin}/trips/${encodeURIComponent(tripId)}/${path}`;
 }
 
-export function btn(action: FlexNode, style: "primary" | "secondary" | "link" = "secondary"): FlexNode {
-  return { type: "button", style, height: "sm", ...(style === "primary" ? { color: CLAY.coral } : {}), action };
-}
-
 export function emptyStateMessage(text: string, openUrl: string): FlexNode {
-  return flexMessage(truncate(text, 400), {
-    type: "bubble",
-    size: "kilo",
-    body: {
-      type: "box",
-      layout: "vertical",
-      backgroundColor: CLAY.cream,
-      paddingAll: "16px",
-      contents: compact([txt(text, { wrap: true, size: "md", color: CLAY.ink })]),
-    },
-    footer: { type: "box", layout: "vertical", contents: [btn(uriAction("เปิดแอป", openUrl), "primary")] },
-  });
+  return flexMessage(truncate(text, 400), shell({ body: [heroText(text, { size: "md" })], footer: [primaryButton(uriAction("เปิดแอป", openUrl))] }));
 }
 
 const BADGE_BOX = { type: "box", layout: "vertical", position: "absolute", cornerRadius: "12px", paddingAll: "4px", paddingStart: "8px", paddingEnd: "8px" };
@@ -90,9 +78,9 @@ export function zoomHero(p: { origin: string; photoId: string; badge?: string })
     contents: compact([
       { type: "image", url: full, size: "full", aspectRatio: "20:13", aspectMode: "cover" },
       p.badge
-        ? { ...BADGE_BOX, offsetTop: "8px", offsetStart: "8px", backgroundColor: "#FFFFFFE6", contents: compact([txt(p.badge, { size: "xs", weight: "bold", color: CLAY.ink })]) }
+        ? { ...BADGE_BOX, offsetTop: "8px", offsetStart: "8px", backgroundColor: EXTRA_COLORS.scrimLight, contents: compact([txt(p.badge, { size: "xs", weight: "bold", color: PALETTE.text })]) }
         : null,
-      { ...BADGE_BOX, offsetBottom: "8px", offsetEnd: "8px", backgroundColor: "#00000080", contents: compact([txt("แตะเพื่อขยาย", { size: "xxs", color: "#FFFFFF" })]) },
+      { ...BADGE_BOX, offsetBottom: "8px", offsetEnd: "8px", backgroundColor: EXTRA_COLORS.scrimDark, contents: compact([txt("แตะเพื่อขยาย", { size: "xxs", color: EXTRA_COLORS.white })]) },
     ]),
   };
 }
