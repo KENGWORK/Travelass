@@ -5,6 +5,8 @@ import {
 } from "./line-info-messages";
 import { allText, texts, actionsOf, postbacksOf, hasEmptyText, mkQuickInfo, mkNote, mkTrip } from "./line-view.test-helpers";
 import { imageUrl } from "./line-flex";
+import { expectCardContract } from "./line-card-contract";
+import { findNode } from "./line-test-helpers";
 
 const ORIGIN = "https://app.test";
 const phone = mkQuickInfo({ id: "q1", label: "ฉุกเฉิน", value: "999", pinned: true });
@@ -160,5 +162,34 @@ describe("notes", () => {
     expect(postbacksOf(single)).toContainEqual({ a: "qn_list", q: "วีซ่า" });
     const [list] = buildNotesReply({ ...base, rows: [visa, gifts], query: "", autoDetail: true });
     expect(allText(list)).toContain("📒 โน้ต · 2");
+  });
+});
+
+describe("info/notes card contract", () => {
+  it("quick info detail: the value is L1 (xxl) and copy is the single primary", () => {
+    const [card] = buildQuickInfoDetail({ origin: ORIGIN, row: mkQuickInfo({ id: "q1", label: "ฉุกเฉิน", value: "999", pinned: true, photo_ids: ["p1", "p2"] }) });
+    expect(findNode(card, (n) => n.text === "999")).toMatchObject({ size: "xxl", weight: "bold" });
+    expect(findNode(card, (n) => n.type === "button")?.style).toBe("primary");
+    expectCardContract(card);
+  });
+
+  it("the value shrinks with its length so a long address still fits", () => {
+    const long = "x".repeat(40);
+    const huge = "y".repeat(90);
+    const [mid] = buildQuickInfoDetail({ origin: ORIGIN, row: mkQuickInfo({ id: "q5", label: "ที่อยู่", value: long }) });
+    const [big] = buildQuickInfoDetail({ origin: ORIGIN, row: mkQuickInfo({ id: "q6", label: "ที่อยู่", value: huge }) });
+    expect(findNode(mid, (n) => n.text === long)?.size).toBe("xl");
+    expect(findNode(big, (n) => n.text === huge)?.size).toBe("lg");
+  });
+
+  it("lists, big text, note detail and empty states satisfy the rules", () => {
+    const rows = [mkQuickInfo({ id: "q1", label: "wifi", value: "abc12345" }), mkQuickInfo({ id: "q2", label: "tel", value: "999" })];
+    expectCardContract([
+      buildQuickInfoList({ rows, query: "", page: 1 }),
+      buildBigText("999"),
+      buildNoteList({ rows: [mkNote({ id: "n1", title: "วีซ่า", content: "a\nb", photo_ids: ["p"] })], query: "", page: 1 }),
+      buildNoteDetail({ origin: ORIGIN, note: mkNote({ id: "n3", title: "ยาว", content: "x\n".repeat(30), photo_ids: ["p1", "p2"] }) }),
+      buildNoteDetail({ origin: ORIGIN, note: mkNote({ id: "n4", title: "สั้น", content: "ok" }) }),
+    ]);
   });
 });

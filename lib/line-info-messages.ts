@@ -1,19 +1,18 @@
 // Pure Flex builders for LINE quick info (ข้อมูลด่วน) and quick notes (โน้ต).
 import type { QuickInfo, QuickNote, Trip } from "@/lib/models/types";
-import { CLAY, compact, txt, postbackAction, uriAction, clipboardAction, flexMessage, textMessage, quickReply, type FlexNode } from "@/lib/line-flex";
+import { compact, txt, postbackAction, uriAction, clipboardAction, flexMessage, textMessage, quickReply, type FlexNode } from "@/lib/line-flex";
+import { PALETTE } from "@/lib/line-palette";
+import {
+  actionStack, bodyText, headerBar, heroText, iconButton, linkText, metaText, primaryButton, secondaryButton, shell,
+} from "@/lib/line-card-kit";
 import { mapButtons } from "@/lib/line-maps";
 import { bigTextSize, classifyValue, noteTitle, nonEmptyLines, searchNotes, searchQuickInfo, sortNotes, sortQuickInfo, telUri } from "@/lib/line-info";
-import { appUrl, btn, emptyStateMessage, exceedsLines, longTextMessages, pageSlice, truncate, zoomHero } from "@/lib/line-view-kit";
+import { appUrl, emptyStateMessage, exceedsLines, longTextMessages, pageSlice, truncate, zoomHero } from "@/lib/line-view-kit";
 
 const clip = (v: string) => truncate(v, 1000);
 
 function listBubble(title: string, rows: FlexNode[], more: FlexNode | null): FlexNode {
-  return {
-    type: "bubble",
-    size: "mega",
-    header: { type: "box", layout: "vertical", backgroundColor: CLAY.cream, paddingAll: "14px", contents: compact([txt(title, { weight: "bold", size: "md", wrap: true, color: CLAY.ink })]) },
-    body: { type: "box", layout: "vertical", spacing: "sm", paddingAll: "10px", contents: compact([...rows, more]) },
-  };
+  return shell({ size: "mega", header: headerBar(title), body: [...rows, more] });
 }
 
 // ---------- quick info ----------
@@ -23,7 +22,7 @@ function rowButton(r: QuickInfo): FlexNode | null {
   if (!v) return null;
   const kind = classifyValue(r.label, v);
   const action = kind === "phone" ? uriAction("📞", telUri(v)) : kind === "url" ? uriAction("🔗", v) : clipboardAction("📋", clip(v));
-  return { type: "button", style: "link", height: "sm", flex: 0, action };
+  return iconButton(action);
 }
 
 function qiLabel(r: QuickInfo, withPhotoIcon: boolean): string {
@@ -37,17 +36,14 @@ function qiRow(r: QuickInfo): FlexNode {
     spacing: "sm",
     paddingAll: "8px",
     cornerRadius: "12px",
-    backgroundColor: CLAY.card,
+    backgroundColor: PALETTE.bg,
     action: postbackAction("ดูรายละเอียด", { a: "qi_detail", id: r.id }),
-    contents: compact([
+    contents: compact<FlexNode>([
       {
         type: "box",
         layout: "vertical",
         flex: 1,
-        contents: compact([
-          txt(qiLabel(r, true), { size: "xxs", wrap: true, color: CLAY.muted }),
-          txt(r.value || null, { size: "sm", wrap: true, maxLines: 2, color: CLAY.ink }),
-        ]),
+        contents: compact<FlexNode>([metaText(qiLabel(r, true)), bodyText(r.value || null, { maxLines: 2, weight: "bold" })]),
       },
       rowButton(r),
     ]),
@@ -58,7 +54,7 @@ export function buildQuickInfoList(p: { rows: QuickInfo[]; query: string; page: 
   const { items, hasMore } = pageSlice(p.rows, p.page);
   const page = Math.max(1, Math.floor(p.page) || 1);
   const title = `ℹ️ ข้อมูลด่วน · ${p.rows.length}${p.query ? ` · กรอง "${p.query}"` : ""}`;
-  const more = hasMore ? btn(postbackAction("ดูต่อ", { a: "qi_list", q: p.query || undefined, n: page + 1 }), "link") : null;
+  const more = hasMore ? linkText(postbackAction("ดูต่อ", { a: "qi_list", q: p.query || undefined, n: page + 1 })) : null;
   return flexMessage(truncate(title, 400), listBubble(title, items.map(qiRow), more));
 }
 
@@ -66,38 +62,36 @@ function typeButtons(r: QuickInfo): FlexNode[] {
   const v = r.value.trim();
   if (!v) return [];
   switch (classifyValue(r.label, v)) {
-    case "phone": return [btn(uriAction("📞 โทร", telUri(v)))];
-    case "url": return [btn(uriAction("🔗 เปิดลิงก์", v))];
+    case "phone": return [secondaryButton(uriAction("📞 โทร", telUri(v)))];
+    case "url": return [secondaryButton(uriAction("🔗 เปิดลิงก์", v))];
     case "address": return mapButtons({ query: v });
     default: return [];
   }
 }
 
+// L1 is the value: as big as it fits (a short phone number xxl, a long address smaller).
+function valueSize(v: string): "xxl" | "xl" | "lg" {
+  const n = Array.from(v).length;
+  return n <= 24 ? "xxl" : n <= 60 ? "xl" : "lg";
+}
+
 export function buildQuickInfoDetail(p: { origin: string; row: QuickInfo }): FlexNode[] {
   const r = p.row;
   const photo = r.photo_ids[0];
-  const buttons = compact([
-    r.value ? btn(clipboardAction("📋 คัดลอก", clip(r.value)), "primary") : null,
-    ...typeButtons(r),
-    r.photo_ids.length > 1 ? btn(postbackAction(`📷 รูป (${r.photo_ids.length})`, { a: "qi_photos", id: r.id })) : null,
-    r.value ? btn(postbackAction("🔍 โชว์ตัวใหญ่", { a: "qi_big", id: r.id })) : null,
-  ]);
-  const card = flexMessage(truncate(`${r.label}: ${r.value}`, 400), {
-    type: "bubble",
-    size: "mega",
-    ...(photo ? { hero: zoomHero({ origin: p.origin, photoId: photo }) } : {}),
-    body: {
-      type: "box",
-      layout: "vertical",
-      spacing: "sm",
-      paddingAll: "16px",
-      contents: compact([
-        txt(qiLabel(r, false), { size: "xs", wrap: true, color: CLAY.muted }),
-        txt(r.value || "(ว่าง)", { size: "xl", weight: "bold", wrap: true, color: CLAY.ink }),
-      ]),
-    },
-    ...(buttons.length ? { footer: { type: "box", layout: "vertical", spacing: "xs", contents: buttons } } : {}),
+  const footer = actionStack({
+    primary: r.value ? primaryButton(clipboardAction("📋 คัดลอก", clip(r.value))) : null,
+    secondary: [...typeButtons(r), r.value ? secondaryButton(postbackAction("🔍 โชว์ตัวใหญ่", { a: "qi_big", id: r.id })) : null],
+    links: [r.photo_ids.length > 1 ? linkText(postbackAction(`📷 รูป (${r.photo_ids.length})`, { a: "qi_photos", id: r.id })) : null],
   });
+  const card = flexMessage(
+    truncate(`${r.label}: ${r.value}`, 400),
+    shell({
+      size: "mega",
+      image: photo ? zoomHero({ origin: p.origin, photoId: photo }) : undefined,
+      body: [metaText(qiLabel(r, false)), heroText(r.value || "(ว่าง)", { size: valueSize(r.value) })],
+      footer,
+    }),
+  );
   return compact([card, r.value ? textMessage(truncate(r.value, 5000)) : null]);
 }
 
@@ -138,19 +132,19 @@ function noteRow(n: QuickNote, query: string): FlexNode {
     spacing: "sm",
     paddingAll: "8px",
     cornerRadius: "12px",
-    backgroundColor: CLAY.card,
+    backgroundColor: PALETTE.bg,
     action: postbackAction("อ่านโน้ต", { a: "qn_detail", id: n.id, q: query || undefined }),
-    contents: compact([
+    contents: compact<FlexNode>([
       {
         type: "box",
         layout: "vertical",
         flex: 1,
-        contents: compact([
-          txt(noteTitle(n), { weight: "bold", size: "sm", maxLines: 1, color: CLAY.ink }),
-          txt(preview || null, { size: "xs", maxLines: 1, color: CLAY.muted }),
+        contents: compact<FlexNode>([
+          bodyText(noteTitle(n), { weight: "bold", maxLines: 1 }),
+          metaText(preview || null, { maxLines: 1 }),
         ]),
       },
-      txt(n.photo_ids.length ? "📷" : "›", { flex: 0, gravity: "center", color: CLAY.muted }),
+      txt(n.photo_ids.length ? "📷" : "›", { flex: 0, gravity: "center", color: PALETTE.muted }),
     ]),
   };
 }
@@ -159,7 +153,7 @@ export function buildNoteList(p: { rows: QuickNote[]; query: string; page: numbe
   const { items, hasMore } = pageSlice(p.rows, p.page);
   const page = Math.max(1, Math.floor(p.page) || 1);
   const title = `📒 โน้ต · ${p.rows.length}${p.query ? ` · กรอง "${p.query}"` : ""}`;
-  const more = hasMore ? btn(postbackAction("ดูต่อ", { a: "qn_list", q: p.query || undefined, n: page + 1 }), "link") : null;
+  const more = hasMore ? linkText(postbackAction("ดูต่อ", { a: "qn_list", q: p.query || undefined, n: page + 1 })) : null;
   return flexMessage(truncate(title, 400), listBubble(title, items.map((n) => noteRow(n, p.query)), more));
 }
 
@@ -169,31 +163,19 @@ export function buildNoteDetail(p: { origin: string; note: QuickNote; query?: st
   const title = noteTitle(n);
   // Title empty → the first line already became the title; don't repeat it in the body.
   const body = n.title.trim() ? n.content : n.content.replace(/^\s*[^\n]*\n?/, "");
-  return flexMessage(truncate(`📒 ${title}`, 400), {
-    type: "bubble",
-    size: "mega",
-    ...(photo ? { hero: zoomHero({ origin: p.origin, photoId: photo }) } : {}),
-    body: {
-      type: "box",
-      layout: "vertical",
-      spacing: "sm",
-      paddingAll: "16px",
-      contents: compact([
-        txt(title, { weight: "bold", size: "lg", wrap: true, color: CLAY.ink }),
-        txt(body.trim() ? body : null, { size: "sm", wrap: true, maxLines: 12, color: CLAY.ink }),
-      ]),
-    },
-    footer: {
-      type: "box",
-      layout: "vertical",
-      spacing: "xs",
-      contents: compact([
-        exceedsLines(body, 12) ? btn(postbackAction("📄 อ่านเต็ม", { a: "qn_full", id: n.id }), "primary") : null,
-        n.photo_ids.length ? btn(postbackAction(`📷 รูป (${n.photo_ids.length})`, { a: "qn_photos", id: n.id })) : null,
-        btn(postbackAction("กลับรายการ", { a: "qn_list", q: p.query || undefined }), "link"),
-      ]),
-    },
-  });
+  return flexMessage(
+    truncate(`📒 ${title}`, 400),
+    shell({
+      size: "mega",
+      image: photo ? zoomHero({ origin: p.origin, photoId: photo }) : undefined,
+      body: [heroText(title, { size: "lg" }), bodyText(body.trim() ? body : null, { maxLines: 12 })],
+      footer: actionStack({
+        primary: exceedsLines(body, 12) ? primaryButton(postbackAction("📄 อ่านเต็ม", { a: "qn_full", id: n.id })) : null,
+        links: [n.photo_ids.length ? linkText(postbackAction(`📷 รูป (${n.photo_ids.length})`, { a: "qn_photos", id: n.id })) : null],
+        nav: [linkText(postbackAction("กลับรายการ", { a: "qn_list", q: p.query || undefined }))],
+      }),
+    }),
+  );
 }
 
 export function buildNoteFullText(note: QuickNote, appLink: string): FlexNode[] {
