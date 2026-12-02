@@ -66,6 +66,7 @@ export interface FlowData {
   resumeStep?: FlowStep;          // where confirm_cancel / conflict return to
   pendingText?: string;           // conflict: the new text waiting to start
   pendingPhotoId?: string;        // conflict: the new photo waiting to start
+  shown?: Field[];                // fields the last question card displayed/hinted (taps on them stay silent)
 }
 
 export interface FlowState { expense: Expense; step: FlowStep; data: FlowData; }
@@ -120,6 +121,25 @@ export function missingFields(expense: Expense, data: FlowData, members: string[
   if (data.splitMode !== "none" && expense.payer && !partnerFor(expense.payer, data, members)) out.push("partner");
   if (data.splitMode === "unequal" && (data.owedAmount == null || validateOwed(data.owedAmount, expense.amount) !== "ok")) out.push("owed");
   return out;
+}
+
+// What a question card built for these missing fields covers: the fields themselves, plus the owed
+// amount whenever the split is asked (the card hints "ถ้าเลือกหารไม่เท่า พิมพ์ ฝาก 20").
+export function coveredFields(missing: Field[]): Field[] {
+  return missing.includes("split") ? [...missing, "owed"] : missing;
+}
+
+// Does `st` already hold every value of `b`? Used to detect a lost update after a silent tap.
+export function bundleApplied(st: FlowState, b: Bundle): boolean {
+  const e = st.expense;
+  const d = st.data;
+  if (b.amount !== undefined && b.amount > 0 && e.amount !== b.amount) return false;
+  if (b.currency !== undefined && !(d.currencyConfirmed && e.currency === b.currency)) return false;
+  if (b.payer !== undefined && e.payer !== b.payer) return false;
+  if (b.split !== undefined && d.splitMode !== b.split) return false;
+  if (b.partner !== undefined && d.partner !== b.partner) return false;
+  if (b.owed !== undefined && b.owed > 0 && d.owedAmount !== b.owed) return false;
+  return true;
 }
 
 export function initialState(p: {

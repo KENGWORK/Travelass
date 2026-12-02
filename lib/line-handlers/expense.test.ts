@@ -1,8 +1,10 @@
 // lib/line-handlers/expense.test.ts
 // @vitest-environment node
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { Expense, LineSession, Member, Trip } from "@/lib/models/types";
 import type { HandlerCtx } from "@/lib/line-handlers/types";
+import { readFlowSession, writeFlowSession } from "@/lib/line-session";
+import { texts } from "@/lib/line-test-helpers";
 
 const db = vi.hoisted(() => ({
   rows: {} as Record<string, Record<string, unknown>[]>,
@@ -121,29 +123,48 @@ describe("capture: one card, auto-save", () => {
     expect(o).not.toContain("x_confirm");
   });
 
-  it("an incomplete entry is saved as a pending draft and asks everything missing in ONE card", async () => {
+  it("an incomplete entry is saved as a pending draft and asks everything missing in ONE static card", async () => {
     const reply = await say("120 ข้าว");
     expect(expenses()[0]).toMatchObject({ amount: 120, payer: "เก่ง", pending: true });
     expect(session()).toMatchObject({ step: "missing", expense_id: expenses()[0].id });
     expect((session()?.data as { rev: number }).rev).toBe(1);
+    expect((session()?.data as { shown: string[] }).shown).toEqual(["currency", "split", "owed"]);
     const o = out(reply);
-    expect(o).not.toContain("เหลือ");
+    expect(texts(reply.mock.calls.at(-1)?.[0]).some((s) => s.includes("เหลือ"))).toBe(false);
     expect(o).toContain("f=currency");
     expect(o).toContain("f=split");
+    expect(o).toContain('"displayText":"หารเท่า"');
     expect(o).not.toContain("ใครจ่าย?");
+    expect(reply.mock.calls).toHaveLength(1);
     expect(reply.mock.calls.at(-1)?.[0]).toHaveLength(1);
   });
 
-  it("buttons answer one field each and the last one saves", async () => {
-    await say("120 ข้าว");
-    await tap({ a: "x_set", f: "currency", w: "HKD", ...live() });
+  it("buttons answer one field each: silent until the last one, which saves (2 replies in total)", async () => {
+    const first = await say("120 ข้าว");
+    expect(first.mock.calls).toHaveLength(1);
+    const t1 = await tap({ a: "x_set", f: "currency", w: "HKD", ...live() });
+    expect(t1).not.toHaveBeenCalled();
     expect(expenses()[0]).toMatchObject({ currency: "HKD", fx_rate: 4.5, amount_thb: 540, pending: true });
     expect(rev()).toBe("2");
-    const reply = await tap({ a: "x_set", f: "split", w: "equal", ...live() });
+    const t2 = await tap({ a: "x_set", f: "split", w: "equal", ...live() });
+    expect(t2.mock.calls).toHaveLength(1);
     expect(expenses()[0]).toMatchObject({ pending: false, splits: [{ name: "โอ", amount_thb: 270, paid: false, paid_slip_photo_ids: [] }] });
     expect(session()).toBeUndefined();
-    expect(out(reply)).toContain("✓ บันทึกแล้ว");
-    expect(out(reply)).toContain("https://app.test/trips/t1/money");
+    expect(out(t2)).toContain("✓ บันทึกแล้ว");
+    expect(out(t2)).toContain("https://app.test/trips/t1/money");
+  });
+
+  it("a partial typed answer gets ONE short line with quick replies for what is left", async () => {
+    await say("120 ข้าว");
+    const reply = await answer("HKD");
+    expect(reply.mock.calls).toHaveLength(1);
+    const [msg] = reply.mock.calls[0][0] as { type: string; text: string; quickReply?: { items: { action: { data: string; displayText: string } }[] } }[];
+    expect(msg.type).toBe("text");
+    expect(msg.text).toBe("@เก่ง ยังต้อง: หาร");
+    expect(msg.quickReply?.items.map((i) => i.action.displayText)).toEqual(["ไม่หาร", "หารเท่า", "หารไม่เท่า"]);
+    expect(session()?.step).toBe("missing");
+    expect((session()?.data as { currencyConfirmed?: boolean }).currencyConfirmed).toBe(true);
+    expect(expenses()[0].pending).toBe(true);
   });
 
   it("typing several fields at once saves", async () => {
@@ -153,14 +174,6 @@ describe("capture: one card, auto-save", () => {
     expect(expenses()[0].splits).toHaveLength(1);
     expect(session()).toBeUndefined();
     expect(out(reply)).toContain("บันทึกแล้ว");
-  });
-
-  it("a partial typed answer re-sends the card with fewer rows left", async () => {
-    await say("120 ข้าว");
-    const reply = await answer("HKD");
-    expect(session()?.step).toBe("missing");
-    expect(out(reply)).toContain("f=split"); expect(out(reply)).not.toContain("f=currency");
-    expect(expenses()[0].pending).toBe(true);
   });
 
   it("text that fills no field re-sends the same card with the not-understood notice", async () => {
@@ -273,16 +286,12 @@ describe("@name in the first message", () => {
 });
 
 describe("stale buttons", () => {
-  it("a wrong revision does nothing and re-sends the current card with the expired notice", async () => {
+  it("the draft card ignores the revision: an older card's tap still applies, silently", async () => {
     await say("120 ข้าว");
-    const before = rev();
     const reply = await tap({ a: "x_set", f: "currency", w: "HKD", e: expenses()[0].id, v: "0" });
-    expect(session()?.step).toBe("missing");
-    expect(rev()).toBe(before);
-    expect(expenses()[0]).toMatchObject({ currency: "HKD", amount_thb: 0 });
-    expect((session()?.data as Record<string, unknown>).currencyConfirmed).toBeUndefined();
-    expect(out(reply)).toContain("ปุ่มนี้หมดอายุแล้ว");
-    expect(out(reply)).toContain("f=currency");
+    expect(reply).not.toHaveBeenCalled();
+    expect(expenses()[0]).toMatchObject({ currency: "HKD", amount_thb: 540 });
+    expect((session()?.data as Record<string, unknown>).currencyConfirmed).toBe(true);
   });
 
   it("a button of another expense does nothing", async () => {
@@ -604,5 +613,213 @@ describe("flowAnswerPredicate", () => {
     const { ctx } = textCtx("");
     const pred = await flowAnswerPredicate(ctx, { id: KEY, trip_id: "t1", expense_id: "nope", step: "missing", updated_at: "", data: {} });
     expect(pred("HKD")).toBe(false);
+  });
+});
+
+describe("reply economy", () => {
+  // Keep the in-memory implementations so tests can wrap them and ALWAYS restore them (no leaking once-mocks).
+  const realRead = vi.mocked(readFlowSession).getMockImplementation();
+  const realWrite = vi.mocked(writeFlowSession).getMockImplementation();
+  afterEach(() => {
+    if (realRead) vi.mocked(readFlowSession).mockImplementation(realRead);
+    if (realWrite) vi.mocked(writeFlowSession).mockImplementation(realWrite);
+  });
+
+  const three = () => {
+    db.rows.members = [member("m1", "เก่ง"), member("m2", "โอ"), member("m3", "ต้น")] as unknown as Record<string, unknown>[];
+  };
+
+  it("a complete typed message is 1 reply; card + typed full answer is 2", async () => {
+    expect((await say("120 HKD ข้าว หาร")).mock.calls).toHaveLength(1);
+    db.rows.expenses = [];
+    db.sessions.clear();
+    const first = await say("120 ข้าว");
+    const second = await answer("HKD หารเท่า");
+    expect(first.mock.calls.length + second.mock.calls.length).toBe(2);
+    expect(out(second)).toContain("✓ บันทึกแล้ว");
+  });
+
+  it("tapping the same choice twice is idempotent and silent", async () => {
+    await say("120 ข้าว");
+    const id = expenses()[0].id;
+    await tap({ a: "x_set", f: "currency", w: "HKD", e: id, v: "1" });
+    const snapshot = JSON.stringify([expenses()[0], (session()?.data as Record<string, unknown>).currencyConfirmed]);
+    const again = await tap({ a: "x_set", f: "currency", w: "HKD", e: id, v: "1" });
+    expect(again).not.toHaveBeenCalled();
+    expect(JSON.stringify([expenses()[0], (session()?.data as Record<string, unknown>).currencyConfirmed])).toBe(snapshot);
+  });
+
+  it("tapping a different choice overrides the earlier one", async () => {
+    await say("120 ข้าว");
+    const id = expenses()[0].id;
+    await tap({ a: "x_set", f: "currency", w: "HKD", e: id, v: "1" });
+    await tap({ a: "x_set", f: "currency", w: "THB", e: id, v: "1" });
+    expect(expenses()[0]).toMatchObject({ currency: "THB", pending: true });
+  });
+
+  it("หารไม่เท่า is silent (the card already hints ฝาก 20); typing the amount then saves", async () => {
+    await say("500 HKD ข้าว");
+    const t = await tap({ a: "x_set", f: "split", w: "unequal", ...live() });
+    expect(t).not.toHaveBeenCalled();
+    const done = await answer("ฝาก 20");
+    expect(done.mock.calls).toHaveLength(1);
+    expect(out(done)).toContain("✓ บันทึกแล้ว");
+  });
+
+  it("a tap that newly requires a field the card never showed replies with ONE progress line (3 members: หารกับใคร)", async () => {
+    three();
+    await say("120 HKD ข้าว");
+    const t = await tap({ a: "x_set", f: "split", w: "equal", ...live() });
+    expect(t.mock.calls).toHaveLength(1);
+    const [msg] = t.mock.calls[0][0] as { text: string; quickReply: { items: { action: { displayText: string } }[] } }[];
+    expect(msg.text).toBe("@เก่ง ยังต้อง: หารกับใคร");
+    expect(msg.quickReply.items.map((i) => i.action.displayText)).toEqual(["โอ", "ต้น"]);
+    const done = await tap({ a: "x_set", f: "partner", w: "ต้น", ...live() });
+    expect(out(done)).toContain("✓ บันทึกแล้ว");
+  });
+
+  it("a rejected typed answer is ONE short line with the notice, state unchanged", async () => {
+    await say("500 HKD ข้าว");
+    await tap({ a: "x_set", f: "split", w: "unequal", ...live() });
+    const reply = await answer("ฝาก 600");
+    expect(reply.mock.calls).toHaveLength(1);
+    const [msg] = reply.mock.calls[0][0] as { type: string; text: string }[];
+    expect(msg.type).toBe("text");
+    expect(msg.text).toContain("เกินยอดรวม 500");
+    expect(msg.text).toContain("ยังต้อง: ฝากจ่าย");
+    expect(expenses()[0].pending).toBe(true);
+  });
+
+  it("ฝาก 0 re-sends the card (it has the เปลี่ยนเป็นไม่หาร / ใส่ใหม่ buttons)", async () => {
+    await say("500 HKD ข้าว");
+    await tap({ a: "x_set", f: "split", w: "unequal", ...live() });
+    const reply = await answer("ฝาก 0");
+    expect(out(reply)).toContain("x_owed_zero");
+  });
+
+  it("text the bot does not understand re-sends the static card with a banner (self-heal), and so does ทำต่อ", async () => {
+    await say("120 ข้าว");
+    const { ctx, reply } = textCtx("สวัสดี");
+    await handleRoute(ctx, { kind: "flow_reask" });
+    expect(reply.mock.calls).toHaveLength(1);
+    expect(reply.mock.calls[0][0]).toHaveLength(1);
+    expect(out(reply)).toContain("ไม่เข้าใจ ลองกดปุ่ม หรือพิมพ์ เช่น HKD เก่ง หารเท่า");
+    const resumed = await say("ทำต่อ");
+    expect(resumed.mock.calls).toHaveLength(1);
+    expect(out(resumed)).toContain("f=currency");
+  });
+
+  it("the old button after the expense was saved gets ONE short stale line", async () => {
+    await say("120 ข้าว");
+    const id = expenses()[0].id;
+    await tap({ a: "x_set", f: "currency", w: "HKD", e: id, v: "1" });
+    await tap({ a: "x_set", f: "split", w: "equal", e: id, v: "1" });
+    expect(expenses()[0].pending).toBe(false);
+    const late = await tap({ a: "x_set", f: "currency", w: "THB", e: id, v: "1" });
+    expect(late.mock.calls).toHaveLength(1);
+    expect(out(late)).toContain("ปุ่มนี้หมดอายุแล้ว");
+    expect(expenses()[0].currency).toBe("HKD");
+  });
+
+  it("photo + notice are ONE card with a banner, not a text plus a card", async () => {
+    await say("120 ข้าว");
+    const { ctx, reply } = makeCtx({ message: { id: "m2", type: "image" } });
+    await handleImage(ctx);
+    expect(reply.mock.calls).toHaveLength(1);
+    expect(reply.mock.calls[0][0]).toHaveLength(1);
+    expect(out(reply)).toContain("แนบรูปเข้ารายการที่ค้างแล้ว");
+  });
+
+  it("typed ทำต่อ mid-flow (flow_answer) re-sends the static card, never just a progress line", async () => {
+    await say("120 ข้าว");
+    const reply = await answer("ทำต่อ");
+    expect(reply.mock.calls).toHaveLength(1);
+    expect(out(reply)).toContain("f=currency");
+    expect(out(reply)).toContain("f=split");
+  });
+
+  it("typed ทำต่อ on a draft that is already complete saves it (flow_answer)", async () => {
+    db.rows.expenses = [DONE({ id: "p1", pending: true, splits: [] })];
+    db.sessions.set(KEY, {
+      id: KEY, trip_id: "t1", expense_id: "p1", step: "missing", updated_at: NOW.toISOString(),
+      data: { asker: "เก่ง", currencyConfirmed: true, splitMode: "none", rev: 3 },
+    });
+    const reply = await answer("ทำต่อ");
+    expect(reply.mock.calls).toHaveLength(1);
+    expect(out(reply)).toContain("✓ บันทึกแล้ว");
+    expect(expenses()[0].pending).toBe(false);
+    expect(session()).toBeUndefined();
+  });
+
+  it("a button for a member that does not exist is rejected ONCE: one stale line, a single write, no retries", async () => {
+    await say("120 ข้าว");
+    const writes = vi.mocked(writeFlowSession).mock.calls.length;
+    const reply = await tap({ a: "x_set", f: "payer", w: "ผี", ...live() });
+    expect(reply.mock.calls).toHaveLength(1);
+    expect(out(reply)).toContain("ปุ่มนี้หมดอายุแล้ว");
+    expect(vi.mocked(writeFlowSession).mock.calls.length - writes).toBe(1);
+    expect(expenses()[0].payer).toBe("เก่ง");
+  });
+
+  it("double-tapping the LAST field produces exactly one saved card (the second tap is stale)", async () => {
+    await say("120 ข้าว");
+    const id = expenses()[0].id;
+    await tap({ a: "x_set", f: "currency", w: "HKD", e: id, v: "1" });
+    const first = await tap({ a: "x_set", f: "split", w: "equal", e: id, v: "1" });
+    const second = await tap({ a: "x_set", f: "split", w: "equal", e: id, v: "1" });
+    expect(out(first)).toContain("✓ บันทึกแล้ว");
+    expect(second.mock.calls).toHaveLength(1);
+    expect(out(second)).toContain("ปุ่มนี้หมดอายุแล้ว");
+    expect(out(second)).not.toContain("✓ บันทึกแล้ว");
+    expect(expenses()).toHaveLength(1);
+  });
+
+  it("CLAIM: if another tap already took the session when we are about to save, we neither save nor reply", async () => {
+    await say("120 ข้าว");
+    const id = expenses()[0].id;
+    await tap({ a: "x_set", f: "currency", w: "HKD", e: id, v: "1" });
+    if (!realRead) throw new Error("readFlowSession mock has no implementation");
+    let reads = 0;
+    // read #1 = handlePostback's own, read #2 = saveOnce's fresh check: the other tap's save already deleted the session
+    vi.mocked(readFlowSession).mockImplementation(async (key, now) => (++reads === 2 ? null : realRead(key, now)));
+    const reply = await tap({ a: "x_set", f: "split", w: "equal", e: id, v: "1" });
+    expect(reply).not.toHaveBeenCalled();
+    expect(expenses()[0].pending).toBe(true);
+  });
+
+  it("an already saved (not pending) expense is never saved or announced twice", async () => {
+    await say("120 ข้าว");
+    const id = expenses()[0].id;
+    await tap({ a: "x_set", f: "currency", w: "HKD", e: id, v: "1" });
+    if (!realRead) throw new Error("readFlowSession mock has no implementation");
+    let reads = 0;
+    vi.mocked(readFlowSession).mockImplementation(async (key, now) => {
+      if (++reads === 2) (db.rows.expenses[0] as { pending: boolean }).pending = false; // saved by a parallel tap just now
+      return realRead(key, now);
+    });
+    const reply = await tap({ a: "x_set", f: "split", w: "equal", e: id, v: "1" });
+    expect(reply).not.toHaveBeenCalled();
+  });
+
+  it("LOST UPDATE: a parallel writer overwrote the session right after our write → we re-apply and write again, still silent", async () => {
+    await say("120 ข้าว");
+    const id = expenses()[0].id;
+    if (!realWrite) throw new Error("writeFlowSession mock has no implementation");
+    const before = vi.mocked(writeFlowSession).mock.calls.length;
+    let writes = 0;
+    vi.mocked(writeFlowSession).mockImplementation(async (s, now) => {
+      await realWrite(s, now);
+      if (++writes === 1) {
+        // a parallel tap read the old state and writes it back over ours
+        const clobbered = { ...(db.sessions.get(KEY) as Record<string, unknown>) };
+        clobbered.data = { ...(clobbered.data as Record<string, unknown>), currencyConfirmed: undefined };
+        db.sessions.set(KEY, clobbered);
+      }
+    });
+    const reply = await tap({ a: "x_set", f: "currency", w: "HKD", e: id, v: "1" });
+    expect(reply).not.toHaveBeenCalled();
+    expect((session()?.data as Record<string, unknown>).currencyConfirmed).toBe(true);
+    expect(vi.mocked(writeFlowSession).mock.calls.length - before).toBe(2);
+    expect(expenses()[0]).toMatchObject({ currency: "HKD", pending: true });
   });
 });
