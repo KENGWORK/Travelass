@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { PALETTE, TONES, TEXT_PAIRS, CATEGORY_COLOR, CLAY } from "./line-palette";
+import { PALETTE, TONES, TEXT_PAIRS, CATEGORY_COLOR } from "./line-palette";
 import {
   heroText, bodyText, metaText, badge, badgeRow, metaRow, chip, panel, divider, categoryDot, iconButton,
   primaryButton, secondaryButton, linkText, buttonRow, actionStack, btn, shell, headerBar, isPrimary, type FlexNode,
@@ -36,12 +36,6 @@ describe("palette", () => {
 
   it("tones use ink-on-soft pairs", () => {
     for (const tone of Object.values(TONES)) expect(contrast(tone.ink, tone.bg)).toBeGreaterThanOrEqual(4.5);
-  });
-
-  it("the deprecated CLAY alias points at palette values", () => {
-    expect(CLAY.ink).toBe(PALETTE.text);
-    expect(CLAY.cream).toBe(PALETTE.bg);
-    expect(CLAY.nextBg).toBe(PALETTE.primarySoft);
   });
 });
 

@@ -70,19 +70,3 @@ export const TEXT_PAIRS: readonly { name: string; fg: string; bg: string }[] = [
   { name: "dangerInk/surface", fg: PALETTE.dangerInk, bg: PALETTE.surface },
   { name: "dangerInk/dangerSoft", fg: PALETTE.dangerInk, bg: PALETTE.dangerSoft },
 ];
-
-/** @deprecated Old "clay" palette. Alias onto the new tokens until every builder uses the kit (removed in the last task). */
-export const CLAY = {
-  cream: PALETTE.bg,
-  card: PALETTE.surface,
-  coral: PALETTE.primaryInk,
-  peach: PALETTE.primaryInk,
-  ink: PALETTE.text,
-  muted: PALETTE.muted,
-  line: PALETTE.line,
-  doneBg: PALETTE.successSoft,
-  doneInk: PALETTE.successInk,
-  nextBg: PALETTE.primarySoft,
-  nextInk: PALETTE.primaryInk,
-  grayInk: PALETTE.muted,
-} as const;

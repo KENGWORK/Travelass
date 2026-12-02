@@ -17,7 +17,6 @@ import {
   badge,
   badgeRow,
   bodyText,
-  buttonRow,
   divider,
   heroText,
   linkText,
@@ -33,8 +32,6 @@ import { thaiDateLabel, tripDayIndex, addDays } from "@/lib/line-date";
 import { formatDuration } from "@/lib/time";
 import { countdown } from "@/lib/line-transport";
 
-export { btn } from "@/lib/line-card-kit";
-
 export const PAGE_SIZE = 15;
 export const MAIN_PLAN_NAME = "แผนหลัก";
 
@@ -46,10 +43,6 @@ export function dm(iso: string): string {
 
 export function trunc(s: string, n: number): string {
   return s.length > n ? `${s.slice(0, n - 1)}…` : s;
-}
-
-export function btnRow(buttons: FlexNode[]): FlexNode | null {
-  return buttonRow(buttons);
 }
 
 // A tinted sub-card inside a bubble body; optionally tappable as a whole.

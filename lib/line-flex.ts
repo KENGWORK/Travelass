@@ -1,9 +1,6 @@
 // Flex Message building blocks shared by every LINE feature. Pure.
-// Colors live in lib/line-palette.ts (web app "Pastel Pop"); CLAY is a deprecated alias of it.
-import { CLAY } from "@/lib/line-palette";
+// Colors live in lib/line-palette.ts (web app "Pastel Pop").
 import { heroText, metaText, primaryButton, shell } from "@/lib/line-card-kit";
-
-export { CLAY };
 
 export type FlexNode = Record<string, unknown>;
 

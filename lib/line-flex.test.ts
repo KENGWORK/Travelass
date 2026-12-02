@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
+import { PALETTE } from "./line-palette";
 import { expectCardContract } from "./line-card-contract";
 import {
-  CLAY,
   txt,
   compact,
   encodePostback,
@@ -27,7 +27,7 @@ describe("txt / compact", () => {
   });
 
   it("builds a wrapping text node and merges options", () => {
-    expect(txt("สวัสดี", { size: "sm", color: CLAY.ink })).toEqual({ type: "text", text: "สวัสดี", wrap: true, size: "sm", color: "#302a3d" });
+    expect(txt("สวัสดี", { size: "sm", color: PALETTE.text })).toEqual({ type: "text", text: "สวัสดี", wrap: true, size: "sm", color: "#302a3d" });
   });
 
   it("compact drops null/undefined/false", () => {

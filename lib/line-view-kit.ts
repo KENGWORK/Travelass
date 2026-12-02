@@ -2,7 +2,6 @@
 import { compact, txt, uriAction, imageUrl, flexMessage, textMessage, buildPhotoAlbum, type FlexNode } from "@/lib/line-flex";
 import { EXTRA_COLORS, PALETTE } from "@/lib/line-palette";
 import { heroText, primaryButton, shell } from "@/lib/line-card-kit";
-export { btn } from "@/lib/line-card-kit";
 import { nowHHMMInTz, thaiDateLabel } from "@/lib/line-date";
 import type { Trip } from "@/lib/models/types";
 
