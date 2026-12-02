@@ -2,7 +2,8 @@ import { describe, it, expect } from "vitest";
 import { buildPlaceBubble, buildSinglePlaceMessage, buildPlacesCarousel, buildPlacesReply } from "./line-places-messages";
 import { normalizePlace, sortPlaces, type Place } from "./line-places";
 import { allText, actionsOf, postbacksOf, hasEmptyText, countBubbles, mkRestaurant, mkWish, mkTrip } from "./line-view.test-helpers";
-import { imageUrl } from "./line-flex";
+import { imageUrl, flexMessage } from "./line-flex";
+import { expectCardContract } from "./line-card-contract";
 
 const ORIGIN = "https://app.test";
 const r = (p: Parameters<typeof mkRestaurant>[0]) => normalizePlace(mkRestaurant(p), "r");
@@ -137,5 +138,23 @@ describe("buildPlacesReply", () => {
   it("a stale page beyond the end falls back to page 1", () => {
     const [msg] = buildPlacesReply({ ...base, page: 9, kind: "r", places, filter: { query: "" }, fromCommand: false });
     expect(countBubbles(msg)).toBe(3);
+  });
+});
+
+describe("places card contract", () => {
+  const many: Place[] = sortPlaces(Array.from({ length: 25 }, (_, i) => r({ id: `r${i}`, name: `R${String(i).padStart(2, "0")}`, area: i % 2 ? "Mong Kok" : "TST" })));
+  const base = { origin: ORIGIN, kind: "r" as const, all: many, matched: many, filter: { query: "" } };
+
+  it("bubbles keep one emphasis: ✓ ไปแล้ว is the only primary, ↩ ยังไม่ไป is a link", () => {
+    const todo = buildPlaceBubble(ORIGIN, r({ id: "r1", name: "A", photo_ids: ["p1"], must_try: true }));
+    const done = buildPlaceBubble(ORIGIN, r({ id: "r2", name: "B", visited: true }));
+    expect(JSON.stringify(todo)).toContain('"style":"primary"');
+    expect(JSON.stringify(done)).not.toContain('"style":"primary"');
+    expectCardContract([flexMessage("alt", todo), flexMessage("alt", done)]);
+  });
+
+  it("header, more bubble and carousel satisfy the rules", () => {
+    expectCardContract(buildPlacesCarousel({ ...base, page: 1 }));
+    expectCardContract(buildPlacesCarousel({ ...base, page: 2 }));
   });
 });
