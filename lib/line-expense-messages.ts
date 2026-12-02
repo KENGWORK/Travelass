@@ -2,15 +2,31 @@
 import type { Category, Expense } from "@/lib/models/types";
 import { CATS } from "@/lib/categories";
 import { NO_TRIP_TEXT } from "@/lib/line-menu";
+import { CATEGORY_COLOR, PALETTE } from "@/lib/line-palette";
 import {
-  CLAY,
+  actionStack,
+  badge,
+  badgeRow,
+  bodyText,
+  buttonRow,
+  categoryDot,
+  divider,
+  heroText,
+  linkText,
+  metaRow,
+  metaText,
+  panel,
+  primaryButton,
+  secondaryButton,
+  shell,
+} from "@/lib/line-card-kit";
+import {
   compact,
   flexMessage,
   imageUrl,
   postbackAction,
   quickReply,
   textMessage,
-  txt,
   uriAction,
   type FlexNode,
 } from "@/lib/line-flex";
@@ -180,7 +196,36 @@ function questionItems(st: FlowState, env: FlowEnv): Item[] {
   }
 }
 
+const DECISION_STEPS: FlowStep[] = ["edit", "confirm_cancel", "conflict"];
+const PRIMARY_ACTIONS = new Set(["x_cancel_keep", "x_conflict_resume"]);
+const LINK_ACTIONS = new Set(["x_cancel_delete", "x_conflict_drop"]);
+
+// edit picker / cancel / conflict: a decision card. The safe choice is the one primary
+// button, destructive choices are small links, the rest are secondary buttons.
+// Every button echoes its label into the user's chat bubble (displayText).
+function decisionCard(st: FlowState, env: FlowEnv, notice?: string): FlexNode {
+  const question = questionText(st, env);
+  const asker = st.data.asker ? `@${st.data.asker}` : "";
+  const items = questionItems(st, env).slice(0, 13);
+  const act = (it: Item) => postbackAction(it.label, it.data ?? {}, it.label);
+  const primary = items.find((it) => PRIMARY_ACTIONS.has(String(it.data?.a)));
+  const links = items.filter((it) => LINK_ACTIONS.has(String(it.data?.a)));
+  const rest = items.filter((it) => it !== primary && !links.includes(it));
+  const body = compact<FlexNode>([
+    metaText(asker),
+    bodyText(notice, { color: PALETTE.warningInk }),
+    heroText(question, { size: "lg" }),
+  ]);
+  const footer = actionStack({
+    primary: primary ? primaryButton(act(primary)) : null,
+    secondary: rest.map((it) => secondaryButton(act(it))),
+    links: links.map((it) => linkText(act(it))),
+  });
+  return flexMessage(`${asker} ${question}`.trim().slice(0, 400), shell({ body, footer }));
+}
+
 export function questionMessage(st: FlowState, env: FlowEnv, notice?: string): FlexNode {
+  if (DECISION_STEPS.includes(st.step)) return decisionCard(st, env, notice);
   const prefix = st.data.asker ? `@${st.data.asker} ` : "";
   const text = `${prefix}${notice ? `${notice}\n` : ""}${questionText(st, env)}`;
   const items = questionItems(st, env).slice(0, 13);
@@ -191,62 +236,99 @@ export function questionMessage(st: FlowState, env: FlowEnv, notice?: string): F
 // Cards
 // ---------------------------------------------------------------------------
 
-function infoLines(e: Expense, d: FlowData): FlexNode[] {
-  const catLine = `${CATEGORY_EMOJI[e.category] ?? "📦"} ${e.category}${e.description ? ` · 📝 ${e.description}` : ""}`;
-  return compact([
-    txt(amountLine(e), { weight: "bold", size: "xl", color: CLAY.ink, wrap: true }),
-    txt(catLine, { size: "sm", color: CLAY.muted, wrap: true }),
-    txt(`👤 ${e.payer} จ่าย`, { size: "sm", color: CLAY.ink, wrap: true }),
-    txt(splitLine(e, d), { size: "sm", color: CLAY.ink, wrap: true }),
-    d.fxFailed ? txt("⚠️ ดึงเรตไม่ได้ (ใช้เรต 1 ไปก่อน) แก้ในแอป", { size: "xs", color: CLAY.coral, wrap: true }) : null,
-  ]);
+const amountHero = (amount: string, currency: string): FlexNode => ({
+  type: "box",
+  layout: "baseline",
+  spacing: "sm",
+  contents: compact<FlexNode>([heroText(amount, { size: "xxl", flex: 0, wrap: false }), metaText(currency, { size: "md", flex: 0, wrap: false })]),
+});
+
+function slipImage(e: Expense, origin: string): FlexNode | undefined {
+  const photo = e.slip_photo_ids[0];
+  if (!photo) return undefined;
+  const url = imageUrl(origin, photo);
+  return { type: "image", url, size: "full", aspectRatio: "20:13", aspectMode: "cover", action: uriAction("ดูรูป", url) };
 }
 
-// Same clay look as the old cards: cream frame, white inner card, optional slip hero.
-function shell(e: Expense, origin: string, inner: FlexNode[], footer: FlexNode[]): FlexNode {
-  const photo = e.slip_photo_ids[0];
+const tripLine = (tripName: string): FlexNode | null => metaText(tripName ? `ทริป ${tripName}` : null, { align: "center" });
+
+function footnote(category: Category, tripName: string): FlexNode {
   return {
-    type: "bubble",
-    size: "kilo",
-    ...(photo
-      ? { hero: { type: "image", url: imageUrl(origin, photo), size: "full", aspectRatio: "20:13", aspectMode: "cover", action: uriAction("ดูรูป", imageUrl(origin, photo)) } }
-      : {}),
-    body: {
-      type: "box",
-      layout: "vertical",
-      backgroundColor: CLAY.cream,
-      paddingAll: "16px",
-      contents: [
-        { type: "box", layout: "vertical", backgroundColor: CLAY.card, cornerRadius: "18px", paddingAll: "16px", spacing: "sm", contents: inner },
-      ],
-    },
-    footer: { type: "box", layout: "vertical", spacing: "sm", paddingAll: "12px", contents: footer },
+    type: "box",
+    layout: "horizontal",
+    spacing: "sm",
+    margin: "md",
+    contents: compact<FlexNode>([
+      categoryDot(CATEGORY_COLOR[category] ?? PALETTE.muted),
+      metaText(category, { flex: 0, wrap: false }),
+      metaText(tripName ? `ทริป ${tripName}` : null, { flex: 1, align: "end" }),
+    ]),
   };
 }
 
-const tripLine = (tripName: string): FlexNode | null => (tripName ? txt(`ทริป ${tripName}`, { size: "xs", color: CLAY.muted, align: "center" }) : null);
+function splitRows(e: Expense, d: FlowData): (FlexNode | null)[] {
+  if (d.lockedSplits) return [metaRow("หาร", "หารหลายคน (แก้ในแอป)")];
+  if (!d.splitMode || d.splitMode === "none") return [metaRow("หาร", SPLIT_LABEL.none)];
+  const partner = e.splits[0]?.name ?? "อีกคน";
+  const owedThb = e.splits[0]?.amount_thb ?? 0;
+  const owed = d.owedAmount ?? 0;
+  const mode =
+    d.splitMode === "equal"
+      ? SPLIT_LABEL.equal
+      : `${SPLIT_LABEL.unequal} (${e.payer} ${fmtNum(round2(e.amount - owed))} · ${partner} ${fmtNum(owed)})`;
+  return [metaRow("หาร", mode), metaRow(`${partner}คืน`, `${fmtNum(owedThb)}฿`, { valueColor: PALETTE.accentInk, bold: true })];
+}
 
 export function savedCard(e: Expense, d: FlowData, origin: string, tripName: string): FlexNode {
-  const footer = compact<FlexNode>([
-    {
-      type: "box",
-      layout: "horizontal",
-      spacing: "sm",
-      contents: [
-        { type: "button", style: "secondary", height: "sm", action: postbackAction("✏️ แก้", { a: "x_edit", e: e.id }) },
-        { type: "button", style: "secondary", height: "sm", action: postbackAction("🗑 ลบ", { a: "x_del", e: e.id }) },
-      ],
-    },
-    { type: "button", style: "link", height: "sm", action: uriAction("เปิดในแอป", `${origin}/trips/${e.trip_id}/money`) },
-    tripLine(tripName),
+  const thb = e.currency !== "THB" ? `≈ ${fmtNum(e.amount_thb)}฿` : "";
+  const body = compact<FlexNode>([
+    badgeRow(badge("✓ บันทึกแล้ว", "success")),
+    amountHero(fmtNum(e.amount), e.currency),
+    bodyText([thb, e.description].filter(Boolean).join(" · ")),
+    d.fxFailed ? panel([bodyText("⚠️ ดึงเรตไม่ได้ (ใช้เรต 1 ไปก่อน) แก้ในแอป", { color: PALETTE.warningInk })], { tone: "warning" }) : null,
+    divider(),
+    metaRow("คนจ่าย", e.payer),
+    ...splitRows(e, d),
+    footnote(e.category, tripName),
   ]);
-  const inner = compact<FlexNode>([txt("✅ บันทึกแล้ว", { weight: "bold", size: "md", color: CLAY.doneInk }), ...infoLines(e, d)]);
-  return flexMessage(`บันทึกแล้ว: ${amountLine(e)}`.slice(0, 400), shell(e, origin, inner, footer));
+  const footer = actionStack({
+    secondary: [secondaryButton(postbackAction("แก้ไข", { a: "x_edit", e: e.id }, "แก้ไข"))],
+    links: [
+      linkText(postbackAction("ลบรายการ", { a: "x_del", e: e.id }, "ลบรายการ")),
+      linkText(uriAction("เปิดในแอป", `${origin}/trips/${e.trip_id}/money`)),
+    ],
+  });
+  return flexMessage(`บันทึกแล้ว: ${amountLine(e)}`.slice(0, 400), shell({ image: slipImage(e, origin), body, footer }));
 }
 
 const FIELD_LABEL: Record<Field, string> = {
   amount: "ยอด", currency: "สกุลเงิน", payer: "คนจ่าย", split: "หาร", partner: "หารกับ", owed: "ฝากจ่าย",
 };
+const PROGRESS_LABEL: Record<Field, string> = {
+  amount: "ยอด (พิมพ์ตัวเลข)", currency: "สกุลเงิน", payer: "คนจ่าย", split: "หาร", partner: "หารกับใคร", owed: "ฝากจ่าย (พิมพ์ เช่น ฝาก 20)",
+};
+
+// The buttons a field offers, as plain items (the card renders them as buttons, progressMessage as quick replies).
+function fieldItems(field: Field, st: FlowState, env: FlowEnv): Item[] {
+  const e = st.expense;
+  const d = st.data;
+  switch (field) {
+    case "amount":
+      return (d.amountCandidates ?? []).slice(0, 4).map((n) => ({ label: fmtNum(n), data: setPb(st, "amount", n) }));
+    case "currency":
+      return [...new Set([env.tripCurrency, env.homeCurrency].filter(Boolean))].map((c) => ({ label: c, data: setPb(st, "currency", c) }));
+    case "payer":
+      return env.members.slice(0, 9).map((m) => ({ label: m, data: setPb(st, "payer", m) }));
+    case "split": {
+      const modes: SplitMode[] = env.members.length > 1 ? ["none", "equal", "unequal"] : ["none"];
+      return modes.map((m) => ({ label: SPLIT_LABEL[m], data: setPb(st, "split", m) }));
+    }
+    case "partner":
+      return otherMembers(e.payer, env.members).slice(0, 9).map((m) => ({ label: m, data: setPb(st, "partner", m) }));
+    case "owed":
+      return [];
+  }
+}
 
 function visibleFields(st: FlowState, env: FlowEnv): Field[] {
   const d = st.data;
@@ -259,47 +341,14 @@ function visibleFields(st: FlowState, env: FlowEnv): Field[] {
   return out;
 }
 
+// Buttons carry displayText = label: the user's own chat bubble shows what they chose.
 function buttonRows(items: Item[]): FlexNode[] {
   const rows: FlexNode[] = [];
   for (let i = 0; i < items.length; i += 3) {
-    rows.push({
-      type: "box",
-      layout: "horizontal",
-      spacing: "sm",
-      contents: items.slice(i, i + 3).map((it) => ({
-        type: "button", style: "secondary", height: "sm", flex: 1, action: postbackAction(it.label, it.data ?? {}),
-      })),
-    });
+    const row = buttonRow(items.slice(i, i + 3).map((it) => secondaryButton(postbackAction(it.label, it.data ?? {}, it.label))));
+    if (row) rows.push(row);
   }
   return rows;
-}
-
-function doneValue(field: Field, st: FlowState, env: FlowEnv): string {
-  const e = st.expense;
-  const d = st.data;
-  switch (field) {
-    case "amount": return fmtNum(e.amount);
-    case "currency": return e.currency;
-    case "payer": return e.payer;
-    case "split": return SPLIT_LABEL[d.splitMode ?? "none"];
-    case "partner": return partnerFor(e.payer, d, env.members) ?? "-";
-    case "owed": return `${fmtNum(d.owedAmount ?? 0)} ${e.currency}`;
-  }
-}
-
-// Answered: a tappable row; tapping clears the field and asks it again.
-function doneRow(st: FlowState, env: FlowEnv, field: Field): FlexNode {
-  const label = FIELD_LABEL[field];
-  return {
-    type: "box",
-    layout: "horizontal",
-    spacing: "sm",
-    action: postbackAction(`แก้${label}`, pb(st, "x_clear", { f: field })),
-    contents: compact<FlexNode>([
-      txt(`✓ ${label}`, { size: "sm", color: CLAY.doneInk, flex: 3 }),
-      txt(doneValue(field, st, env), { size: "sm", weight: "bold", color: CLAY.ink, flex: 4, align: "end" }),
-    ]),
-  };
 }
 
 function todoBody(field: Field, st: FlowState, env: FlowEnv): FlexNode[] {
@@ -307,38 +356,27 @@ function todoBody(field: Field, st: FlowState, env: FlowEnv): FlexNode[] {
   const d = st.data;
   switch (field) {
     case "amount":
-      return compact<FlexNode>([
-        txt("พิมพ์ตัวเลข เช่น 120", { size: "sm", color: CLAY.ink }),
-        ...buttonRows((d.amountCandidates ?? []).slice(0, 4).map((n) => ({ label: fmtNum(n), data: setPb(st, "amount", n) }))),
-      ]);
-    case "currency":
-      return buttonRows([...new Set([env.tripCurrency, env.homeCurrency].filter(Boolean))].map((c) => ({ label: c, data: setPb(st, "currency", c) })));
-    case "payer":
-      return buttonRows(env.members.slice(0, 9).map((m) => ({ label: m, data: setPb(st, "payer", m) })));
-    case "split": {
-      const modes: SplitMode[] = env.members.length > 1 ? ["none", "equal", "unequal"] : ["none"];
-      return buttonRows(modes.map((m) => ({ label: SPLIT_LABEL[m], data: setPb(st, "split", m) })));
-    }
-    case "partner":
-      return buttonRows(otherMembers(e.payer, env.members).slice(0, 9).map((m) => ({ label: m, data: setPb(st, "partner", m) })));
+      return compact<FlexNode>([bodyText("พิมพ์ตัวเลข เช่น 120", { color: PALETTE.muted }), ...buttonRows(fieldItems("amount", st, env))]);
     case "owed": {
       if (d.owedZero) {
         return compact<FlexNode>([
-          txt("ฝากจ่าย 0 — เปลี่ยนเป็นไม่หารไหม?", { size: "sm", color: CLAY.coral }),
+          bodyText("ฝากจ่าย 0 — เปลี่ยนเป็นไม่หารไหม?", { color: PALETTE.dangerInk }),
           ...buttonRows([
             { label: "เปลี่ยนเป็นไม่หาร", data: pb(st, "x_owed_zero", { w: "none" }) },
             { label: "ใส่ใหม่", data: pb(st, "x_owed_zero", { w: "retry" }) },
           ]),
         ]);
       }
-      if (!(e.amount > 0)) return compact<FlexNode>([txt("ใส่ยอดรวมก่อน", { size: "sm", color: CLAY.ink })]);
+      if (!(e.amount > 0)) return compact<FlexNode>([bodyText("ใส่ยอดรวมก่อน")]);
       const owed = d.owedAmount;
       const over = owed != null && owed > e.amount;
       return compact<FlexNode>([
-        over ? txt(`ฝากจ่าย ${fmtNum(owed)} เกินยอดรวม ${fmtNum(e.amount)} ใส่ใหม่นะ`, { size: "sm", color: CLAY.coral }) : null,
-        txt("ยอดที่ฝากจ่าย — พิมพ์ตัวเลข เช่น ฝาก 20", { size: "sm", color: CLAY.ink }),
+        over ? bodyText(`ฝากจ่าย ${fmtNum(owed)} เกินยอดรวม ${fmtNum(e.amount)} ใส่ใหม่นะ`, { color: PALETTE.dangerInk }) : null,
+        bodyText("ยอดที่ฝากจ่าย — พิมพ์ตัวเลข เช่น ฝาก 20", { color: PALETTE.muted }),
       ]);
     }
+    default:
+      return buttonRows(fieldItems(field, st, env));
   }
 }
 
@@ -348,10 +386,11 @@ function todoRow(field: Field, st: FlowState, env: FlowEnv): FlexNode {
     type: "box",
     layout: "vertical",
     spacing: "xs",
-    contents: compact<FlexNode>([txt(label, { size: "sm", color: CLAY.muted }), ...todoBody(field, st, env)]),
+    contents: compact<FlexNode>([bodyText(label, { weight: "bold" }), ...todoBody(field, st, env)]),
   };
 }
 
+// Plain-text title, kept for the altText (chat-list preview) only.
 function cardTitle(st: FlowState): string {
   const e = st.expense;
   const parts: string[] = [];
@@ -361,28 +400,55 @@ function cardTitle(st: FlowState): string {
   return e.slip_photo_ids.length > 0 ? "💸 รับสลิปแล้ว 📸" : "💸 รายการใหม่";
 }
 
-// The one card of a draft: everything known as ✓ rows, everything missing as
-// buttons or a typing hint. A notice goes in a plain text message above it.
+// L1 of a draft: the amount (currency only once chosen), or a heading while there is no amount yet.
+function draftHero(st: FlowState): FlexNode[] {
+  const e = st.expense;
+  if (e.amount > 0) {
+    return compact<FlexNode>([amountHero(fmtNum(e.amount), st.data.currencyConfirmed ? e.currency : ""), bodyText(e.description)]);
+  }
+  return compact<FlexNode>([
+    heroText(e.slip_photo_ids.length > 0 ? "📸 รับสลิปแล้ว" : "รายการใหม่", { size: "lg" }),
+    bodyText(e.description),
+  ]);
+}
+
+// The ONE question card of a draft. It is STATIC: the bot stays silent while taps fill it in, so it
+// never shows progress (no ✓ rows, no counters). It lists the fields still missing when it is sent,
+// in the fixed field order, plus a hint for the fields that must be typed. A notice is a banner
+// inside the card (one message, not two).
 export function missingCard(st: FlowState, env: FlowEnv, cc: CardCtx, notice?: string): FlexNode[] {
   const e = st.expense;
   const d = st.data;
   const missing = missingFields(e, d, env.members);
-  const rows = visibleFields(st, env).map((f) => (missing.includes(f) ? todoRow(f, st, env) : doneRow(st, env, f)));
-  const title = cardTitle(st);
-  const inner = compact<FlexNode>([
-    d.asker ? txt(`@${d.asker}`, { size: "xs", color: CLAY.muted }) : null,
-    txt(title, { weight: "bold", size: "md", color: CLAY.coral }),
-    txt(`เหลืออีก ${missing.length} อย่าง`, { size: "xs", color: CLAY.muted }),
-    ...rows,
-    d.lockedSplits ? txt(splitLine(e, d), { size: "sm", color: CLAY.ink }) : null,
-    txt('พิมพ์ตอบทีเดียวก็ได้ เช่น "HKD เก่ง หารเท่า"', { size: "xs", color: CLAY.muted }),
+  const todo = visibleFields(st, env).filter((f) => missing.includes(f)).map((f) => todoRow(f, st, env));
+  const body = compact<FlexNode>([
+    metaText(d.asker ? `@${d.asker}` : null),
+    notice ? panel([bodyText(notice, { color: PALETTE.primaryInk })], { tone: "primary" }) : null,
+    ...draftHero(st),
+    divider(),
+    ...todo,
+    // Only where หารไม่เท่า is offered (a trip with a single member can only choose ไม่หาร).
+    missing.includes("split") && env.members.length > 1 ? metaText("ถ้าเลือกหารไม่เท่า พิมพ์ ฝาก 20 ได้เลย") : null,
+    d.lockedSplits ? bodyText(splitLine(e, d)) : null,
+    metaText('พิมพ์ตอบทีเดียวก็ได้ เช่น "HKD เก่ง หารเท่า"', { margin: "md" }),
   ]);
   const footer = compact<FlexNode>([
-    { type: "button", style: "secondary", height: "sm", action: postbackAction("🗑 ยกเลิก", pb(st, "x_cancel")) },
+    ...actionStack({ links: [linkText(postbackAction("🗑 ยกเลิก", pb(st, "x_cancel"), "🗑 ยกเลิก"))] }),
     tripLine(cc.tripName),
   ]);
-  const card = flexMessage(`${title} · เหลืออีก ${missing.length} อย่าง`.slice(0, 400), shell(e, cc.origin, inner, footer));
-  return notice ? [textMessage(notice), card] : [card];
+  const title = cardTitle(st);
+  return [flexMessage(title.slice(0, 400), shell({ image: slipImage(e, cc.origin), body, footer }))];
+}
+
+// The one short line sent when a typed answer filled some but not all fields (or was rejected):
+// what is still needed, with the same choices as quick replies. Quick replies echo their label too.
+export function progressMessage(st: FlowState, env: FlowEnv, notice?: string): FlexNode {
+  const missing = missingFields(st.expense, st.data, env.members);
+  const prefix = st.data.asker ? `@${st.data.asker} ` : "";
+  const head = `${prefix}${notice ? `${notice}\n` : ""}`;
+  const text = missing.length > 0 ? `${head}ยังต้อง: ${missing.map((f) => PROGRESS_LABEL[f]).join(" · ")}` : head.trimEnd() || `${prefix}รับแล้ว`;
+  const items = missing.flatMap((f) => fieldItems(f, st, env)).slice(0, 13);
+  return textMessage(text, items.length > 0 ? quickReply(items) : undefined);
 }
 
 export function stepMessages(st: FlowState, env: FlowEnv, cc: CardCtx, notice?: string): FlexNode[] {

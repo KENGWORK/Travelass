@@ -114,7 +114,7 @@ describe("capture: one card, auto-save", () => {
     });
     expect(session()).toBeUndefined();
     const o = out(reply);
-    expect(o).toContain("✅ บันทึกแล้ว");
+    expect(o).toContain("✓ บันทึกแล้ว");
     expect(o).toContain("a=x_edit");
     expect(o).toContain("a=x_del");
     expect(o).toContain("ทริป HK");
@@ -127,7 +127,7 @@ describe("capture: one card, auto-save", () => {
     expect(session()).toMatchObject({ step: "missing", expense_id: expenses()[0].id });
     expect((session()?.data as { rev: number }).rev).toBe(1);
     const o = out(reply);
-    expect(o).toContain("เหลืออีก 2 อย่าง");
+    expect(o).not.toContain("เหลือ");
     expect(o).toContain("f=currency");
     expect(o).toContain("f=split");
     expect(o).not.toContain("ใครจ่าย?");
@@ -142,7 +142,7 @@ describe("capture: one card, auto-save", () => {
     const reply = await tap({ a: "x_set", f: "split", w: "equal", ...live() });
     expect(expenses()[0]).toMatchObject({ pending: false, splits: [{ name: "โอ", amount_thb: 270, paid: false, paid_slip_photo_ids: [] }] });
     expect(session()).toBeUndefined();
-    expect(out(reply)).toContain("✅ บันทึกแล้ว");
+    expect(out(reply)).toContain("✓ บันทึกแล้ว");
     expect(out(reply)).toContain("https://app.test/trips/t1/money");
   });
 
@@ -159,7 +159,7 @@ describe("capture: one card, auto-save", () => {
     await say("120 ข้าว");
     const reply = await answer("HKD");
     expect(session()?.step).toBe("missing");
-    expect(out(reply)).toContain("เหลืออีก 1 อย่าง");
+    expect(out(reply)).toContain("f=split"); expect(out(reply)).not.toContain("f=currency");
     expect(expenses()[0].pending).toBe(true);
   });
 
@@ -219,7 +219,7 @@ describe("saving uses the answer just given", () => {
     await tap({ a: "x_set", f: "currency", w: "HKD", ...live() });
     const reply = await tap({ a: "x_set", f: "split", w: "equal", ...live() });
     expect(expenses()[0].splits).toEqual([{ name: "โอ", amount_thb: 270, paid: false, paid_slip_photo_ids: [] }]);
-    expect(out(reply)).toContain("หารเท่า: โอคืน 270฿");
+    expect(out(reply)).toContain("270฿");
     expect(out(reply)).not.toContain("⚖️ ไม่หาร");
   });
 
@@ -229,8 +229,8 @@ describe("saving uses the answer just given", () => {
     expect(fetchRate).toHaveBeenCalledWith("HKD");
     expect(expenses()[0]).toMatchObject({ fx_rate: 4.5, amount_thb: 540, pending: false });
     expect(expenses()[0].splits).toHaveLength(1);
-    expect(out(reply)).toContain("120 HKD (~540฿)");
-    expect(out(reply)).toContain("หารเท่า: โอคืน 270฿");
+    expect(out(reply)).toContain("≈ 540฿");
+    expect(out(reply)).toContain("270฿");
   });
 
   it("(f) หารไม่เท่า then a typed owed amount saves the owed split", async () => {
@@ -240,7 +240,7 @@ describe("saving uses the answer just given", () => {
     const reply = await answer("20");
     expect(expenses()[0]).toMatchObject({ pending: false, splits: [{ name: "โอ", amount_thb: 90 }] });
     expect(out(reply)).toContain("หารไม่เท่า");
-    expect(out(reply)).toContain("โอคืน 90฿");
+    expect(out(reply)).toContain("90฿");
   });
 
   it("editing a saved split to หารไม่เท่า then typing 20 shows the new split on the card", async () => {
@@ -251,7 +251,7 @@ describe("saving uses the answer just given", () => {
     const reply = await answer("20");
     expect(expenses()[0].splits).toEqual([{ name: "โอ", amount_thb: 90, paid: false, paid_slip_photo_ids: [] }]);
     expect(out(reply)).toContain("หารไม่เท่า");
-    expect(out(reply)).toContain("โอคืน 90฿");
+    expect(out(reply)).toContain("90฿");
   });
 });
 
@@ -394,7 +394,6 @@ describe("cancel, resume, conflict", () => {
     expect(expenses()[0]).toMatchObject({ pending: true, currency: "HKD", fx_rate: 4.5, amount_thb: 540 });
     const reply = await say("ทำต่อ");
     expect(session()).toMatchObject({ expense_id: expenses()[0].id, step: "missing" });
-    expect(out(reply)).toContain("เหลืออีก 1 อย่าง");
     expect(out(reply)).toContain("f=split");
     expect(out(reply)).not.toContain("f=currency&w");
   });
@@ -431,7 +430,7 @@ describe("saved expense: แก้ล่าสุด, edit, delete", () => {
     const reply = await say("แก้ล่าสุด");
     expect(session()).toBeUndefined();
     const o = out(reply);
-    expect(o).toContain("✅ บันทึกแล้ว");
+    expect(o).toContain("✓ บันทึกแล้ว");
     expect(o).toContain("e=done1");
     expect(o).toContain("a=x_edit");
     expect(fetchRate).not.toHaveBeenCalled();
@@ -453,7 +452,7 @@ describe("saved expense: แก้ล่าสุด, edit, delete", () => {
     const reply = await answer("ตั๋ว");
     expect(expenses()[0]).toMatchObject({ id: "done1", category: "ตั๋ว", pending: false, splits: [{ name: "โอ", amount_thb: 270 }] });
     expect(session()).toBeUndefined();
-    expect(out(reply)).toContain("✅ บันทึกแล้ว");
+    expect(out(reply)).toContain("✓ บันทึกแล้ว");
     expect(out(reply)).toContain("a=x_edit");
   });
 
