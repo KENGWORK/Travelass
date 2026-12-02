@@ -29,7 +29,7 @@ async function load(trip: Trip, now: Date): Promise<Loaded> {
 
 const within = (L: Loaded, date: string): boolean => inTrip(date, L.trip.start_date, L.trip.end_date);
 
-function dayList(L: Loaded, date: string, page: number): FlexNode {
+function dayList(L: Loaded, date: string, page: number, notice?: string): FlexNode {
   const list = sortTransports(L.transports.filter((t) => t.day_date === date), L.now, date === L.today);
   return buildTransportList({
     mode: { kind: "day", date, start: L.trip.start_date, end: L.trip.end_date },
@@ -37,6 +37,7 @@ function dayList(L: Loaded, date: string, page: number): FlexNode {
     nowHHMM: L.now,
     today: L.today,
     page,
+    notice,
   });
 }
 
@@ -105,8 +106,8 @@ export async function handleRoute(ctx: HandlerCtx, route: Route): Promise<void> 
   const todays = sortTransports(L.transports.filter((t) => t.day_date === L.today), L.now, true);
   const next = nextTransport(todays, L.now);
   if (!next) {
-    const none = textMessage("วันนี้ไม่มีการเดินทางรอบถัดไปแล้ว");
-    return ctx.reply(todays.length > 0 ? [none, dayList(L, L.today, 1)] : [none]);
+    const none = "วันนี้ไม่มีการเดินทางรอบถัดไปแล้ว";
+    return ctx.reply([todays.length > 0 ? dayList(L, L.today, 1, none) : textMessage(none)]);
   }
   return ctx.reply([await detailMessage(ctx, L, next, { d: L.today })]);
 }

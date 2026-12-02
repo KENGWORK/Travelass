@@ -94,6 +94,7 @@ describe("places handlePostback", () => {
     await handlePostback(ctx, { a: "pl_visit", k: "r", id: "r2", v: "0" }); // r2 is already visited
     expect(updateRow).not.toHaveBeenCalled();
     const msgs = repliedMessages(ctx);
+    expect(msgs).toHaveLength(1);
     expect(allText(msgs)).toContain("สถานะเปลี่ยนไปแล้ว");
     expect(postbacksOf(msgs)).toContainEqual({ a: "pl_unvisit", k: "r", id: "r2", v: "1" });
   });

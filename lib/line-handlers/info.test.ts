@@ -46,12 +46,11 @@ describe("info handleRoute", () => {
     expect(t.indexOf("ฉุกเฉิน")).toBeLessThan(t.indexOf("wifi"));
   });
 
-  it("ข้อมูล wifi 5G → single detail + plain text (digits never matter here)", async () => {
+  it("ข้อมูล wifi 5G → one detail card (digits never matter here)", async () => {
     const ctx = mkCtx();
     await handleRoute(ctx, { kind: "info", rest: "wifi  5G" });
     const msgs = repliedMessages(ctx);
-    expect(msgs).toHaveLength(2);
-    expect(msgs[1]).toMatchObject({ type: "text", text: "HK-5G pass 1234" });
+    expect(msgs).toHaveLength(1);
   });
 
   it("โน้ต วีซ่า → note detail", async () => {
@@ -72,7 +71,7 @@ describe("info handlePostback", () => {
   it("qi_detail / qi_big / qi_photos", async () => {
     const c1 = mkCtx();
     await handlePostback(c1, { a: "qi_detail", id: "q2" });
-    expect(repliedMessages(c1)[1]).toMatchObject({ text: "999" });
+    expect(repliedMessages(c1)).toHaveLength(1);
 
     const c2 = mkCtx();
     await handlePostback(c2, { a: "qi_big", id: "q2" });

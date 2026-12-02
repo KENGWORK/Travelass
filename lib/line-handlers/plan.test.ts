@@ -101,13 +101,11 @@ describe("plan handleRoute", () => {
     expect(vi.mocked(writeCtx).mock.calls[0][2]).toEqual({ lastPlanDate: "2026-11-21", lastPlanId: "" });
   });
 
-  it("index past the end → count message + overview", async () => {
+  it("index past the end → one overview with the count banner", async () => {
     const { ctx, reply } = makeCtx();
     await handleRoute(ctx, planRoute("9"));
     const msgs = sent(reply);
-    expect(msgs).toHaveLength(2);
-    expect(texts(msgs[0])).toEqual(["วันนี้มี 2 รายการ"]);
-    expect(texts(msgs[1])).toContain("Peak");
+    expect(msgs).toHaveLength(1); expect(texts(msgs[0])).toContain("วันนี้มี 2 รายการ"); expect(texts(msgs[0])).toContain("Peak");
   });
 
   it("date outside the trip → range text with day quick replies", async () => {
@@ -231,11 +229,10 @@ describe("plan handlePostback", () => {
     expect(texts(sent(reply))).toEqual(["bring jacket"]);
   });
 
-  it("a deleted item → message + that day's overview", async () => {
+  it("a deleted item → that day's overview with a banner", async () => {
     const { ctx, reply } = makeCtx();
     await handlePostback(ctx, { a: "plan_detail", i: "gone", d: "2026-11-21" });
     const msgs = sent(reply);
-    expect(texts(msgs[0])).toEqual(["รายการนี้ถูกลบไปแล้ว"]);
-    expect(texts(msgs[1])).toContain("Disney");
+    expect(msgs).toHaveLength(1); expect(texts(msgs[0])).toContain("รายการนี้ถูกลบไปแล้ว"); expect(texts(msgs[0])).toContain("Disney");
   });
 });

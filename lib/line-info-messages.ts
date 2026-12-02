@@ -92,7 +92,7 @@ export function buildQuickInfoDetail(p: { origin: string; row: QuickInfo }): Fle
       footer,
     }),
   );
-  return compact([card, r.value ? textMessage(truncate(r.value, 5000)) : null]);
+  return [card];
 }
 
 export function buildBigText(value: string): FlexNode {

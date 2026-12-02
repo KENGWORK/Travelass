@@ -115,6 +115,7 @@ export interface OverviewInput {
   nextIndex: number | null;                    // 0-based "ถัดไป" row, only when viewing today
   finished: boolean;                           // viewing today and every item is behind us
   page: number;                                // 1-based
+  notice?: string;                             // banner text (one message instead of text + card)
   nowHHMM?: string;                            // viewing today: clock for the "ต่อไป" countdown
 }
 
@@ -212,6 +213,7 @@ export function buildPlanOverview(input: OverviewInput): FlexNode {
   const rows = shown.map((it, i) => overviewRow(it, pageStart + i + 1, p.nextIndex === pageStart + i, p.date));
 
   const body = compact<FlexNode>([
+    p.notice ? panel([bodyText(p.notice, { color: PALETTE.primaryInk })], { tone: "primary" }) : null,
     strip,
     bodyText(`📅 วันที่ ${tripDayIndex(p.date, p.start)} · ${thaiDateLabel(p.date)}`, { weight: "bold", size: "md", ...(strip ? { margin: "md" } : {}) }),
     metaText(subtitle),

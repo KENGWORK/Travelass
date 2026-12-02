@@ -52,7 +52,7 @@ export async function handlePostback(ctx: HandlerCtx, data: PostbackData): Promi
     const expectedCurrent = data.v === "1";
     // Re-check: the other person (or the app) may have flipped it since this card was sent.
     if (row.visited !== expectedCurrent || row.visited === target) {
-      return ctx.reply([textMessage("สถานะเปลี่ยนไปแล้ว นี่คือข้อมูลล่าสุด"), buildSinglePlaceMessage(ctx.origin, normalizePlace(row, kind))]);
+      return ctx.reply([buildSinglePlaceMessage(ctx.origin, normalizePlace(row, kind), "สถานะเปลี่ยนไปแล้ว นี่คือข้อมูลล่าสุด")]);
     }
     const updated: PlaceRow = { ...row, visited: target };
     await updateRow<PlaceRow>(ENTITY[kind], row.id, updated);

@@ -140,13 +140,13 @@ describe("transport handleRoute", () => {
     expect(JSON.stringify(msgs)).not.toContain("slip-1");
   });
 
-  it("รอบต่อไป after the last departure → message + today's list", async () => {
+  it("รอบต่อไป after the last departure → today's list with a banner", async () => {
     const { ctx, reply } = makeCtx();
     ctx.now = new Date("2026-11-20T06:00:00Z"); // 14:00 HK
     await handleRoute(ctx, trRoute("", true));
     const msgs = sent(reply);
-    expect(texts(msgs[0])).toEqual(["วันนี้ไม่มีการเดินทางรอบถัดไปแล้ว"]);
-    expect(msgs).toHaveLength(2);
+    expect(msgs).toHaveLength(1);
+    expect(texts(msgs[0])).toContain("วันนี้ไม่มีการเดินทางรอบถัดไปแล้ว");
   });
 });
 

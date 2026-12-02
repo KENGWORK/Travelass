@@ -43,10 +43,10 @@ describe("buildQuickInfoList", () => {
 });
 
 describe("buildQuickInfoDetail", () => {
-  it("returns the card followed by the plain value text", () => {
+  it("returns ONE card (no plain-text follow-up); copy and big-text buttons carry the value", () => {
     const msgs = buildQuickInfoDetail({ origin: ORIGIN, row: phone });
-    expect(msgs).toHaveLength(2);
-    expect(msgs[1]).toMatchObject({ type: "text", text: "999" });
+    expect(msgs).toHaveLength(1);
+    expect(msgs[0].type).toBe("flex");
     const acts = actionsOf(msgs[0]);
     expect(acts.some((a) => a.type === "clipboard" && a.clipboardText === "999")).toBe(true);
     expect(acts.some((a) => a.uri === "tel:999")).toBe(true);
@@ -91,8 +91,8 @@ describe("buildQuickInfoReply", () => {
     expect(allText(msg)).toContain("ไม่เจอ 'zzz'");
     expect(postbacksOf(msg)).toEqual([{ a: "qi_detail", id: "q1" }, { a: "qi_detail", id: "q4" }]);
   });
-  it("one match from a command → detail (card + text)", () => {
-    expect(buildQuickInfoReply({ ...base, rows: [plain, phone], query: "wifi", autoDetail: true })).toHaveLength(2);
+  it("one match from a command → detail (one card)", () => {
+    expect(buildQuickInfoReply({ ...base, rows: [plain, phone], query: "wifi", autoDetail: true })).toHaveLength(1);
   });
   it("several → list, pinned first", () => {
     const [msg] = buildQuickInfoReply({ ...base, rows: [plain, phone], query: "", autoDetail: true });

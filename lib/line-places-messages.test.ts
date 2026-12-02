@@ -50,6 +50,13 @@ describe("buildPlaceBubble", () => {
     expect(allText(b)).not.toContain("฿");
     expect(postbacksOf(b)).toContainEqual({ a: "pl_visit", k: "w", id: "w1", v: "0" });
   });
+
+  it("a notice is a banner inside the bubble", () => {
+    const msg = buildSinglePlaceMessage(ORIGIN, r({ id: "r1", name: "A" }), "สถานะเปลี่ยนไปแล้ว นี่คือข้อมูลล่าสุด");
+    expect(allText(msg)).toContain("สถานะเปลี่ยนไปแล้ว นี่คือข้อมูลล่าสุด");
+    expect(countBubbles(msg)).toBe(1);
+    expectCardContract(msg);
+  });
 });
 
 describe("buildSinglePlaceMessage", () => {

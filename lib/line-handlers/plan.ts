@@ -84,7 +84,7 @@ function altPlanId(L: Loaded, date: string, planId: string | undefined): string 
   return p && !p.is_active ? p.id : undefined;
 }
 
-function overviewMessage(ctx: HandlerCtx, L: Loaded, date: string, planId: string | undefined, page: number): FlexNode {
+function overviewMessage(ctx: HandlerCtx, L: Loaded, date: string, planId: string | undefined, page: number, notice?: string): FlexNode {
   const plans = plansForDay(L.dayPlans, date);
   const altId = altPlanId(L, date, planId);
   const shown = (altId ? plans.find((p) => p.id === altId) : undefined) ?? activePlanFor(L.dayPlans, date);
@@ -106,6 +106,7 @@ function overviewMessage(ctx: HandlerCtx, L: Loaded, date: string, planId: strin
     finished: live && isDayFinished(items, L.now),
     nowHHMM: live ? L.now : undefined,
     page,
+    notice,
   });
 }
 
@@ -173,12 +174,11 @@ export async function handleRoute(ctx: HandlerCtx, route: Route): Promise<void> 
       !q.date && date === lastDate && typeof saved.lastPlanId === "string" ? altPlanId(L, date, saved.lastPlanId) : undefined;
     const items = itemsForDay(L.items, L.dayPlans, date, planId);
     if (q.index > items.length) {
-      const overview = overviewMessage(ctx, L, date, planId, 1);
       if (items.length === 0) {
-        await ctx.reply([overview]);
+        await ctx.reply([overviewMessage(ctx, L, date, planId, 1)]);
       } else {
         const head = date === L.today ? "วันนี้" : `${thaiDateLabel(date)} `;
-        await ctx.reply([textMessage(`${head}มี ${items.length} รายการ`), overview]);
+        await ctx.reply([overviewMessage(ctx, L, date, planId, 1, `${head}มี ${items.length} รายการ`)]);
       }
       return remember(ctx, L, date, planId);
     }
@@ -192,10 +192,7 @@ export async function handleRoute(ctx: HandlerCtx, route: Route): Promise<void> 
   const idx =
     q.kind === "now" ? (currentItemIndex(items, L.now) ?? nextItemIndex(items, L.now)) : nextItemIndex(items, L.now);
   if (idx === null) {
-    await ctx.reply([
-      textMessage(items.length > 0 ? "วันนี้ไม่มีรายการถัดไปแล้ว" : "วันนี้ยังไม่มีแพลน"),
-      overviewMessage(ctx, L, L.today, undefined, 1),
-    ]);
+    await ctx.reply([overviewMessage(ctx, L, L.today, undefined, 1, items.length > 0 ? "วันนี้ไม่มีรายการถัดไปแล้ว" : "วันนี้ยังไม่มีแพลน")]);
   } else {
     await ctx.reply([await detailMessage(ctx, L, items[idx])]);
   }
@@ -224,7 +221,7 @@ export async function handlePostback(ctx: HandlerCtx, data: PostbackData): Promi
   // L was just loaded from the store, so this is the row's *current* state.
   const item = L.items.find((it) => it.id === data.i);
   if (!item) {
-    return ctx.reply([textMessage("รายการนี้ถูกลบไปแล้ว"), overviewMessage(ctx, L, dayOr(data.d), undefined, 1)]);
+    return ctx.reply([overviewMessage(ctx, L, dayOr(data.d), undefined, 1, "รายการนี้ถูกลบไปแล้ว")]);
   }
 
   switch (data.a) {

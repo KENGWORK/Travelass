@@ -29,6 +29,7 @@ export interface TransportListInput {
   nowHHMM: string;
   today: string;
   page: number;            // 1-based
+  notice?: string;         // banner text (one message instead of text + card)
 }
 
 type Back = { d?: string; q?: string };
@@ -110,6 +111,7 @@ export function buildTransportList(input: TransportListInput): FlexNode {
 
   const title = p.mode.kind === "day" ? `🧭 การเดินทาง · ${thaiDateLabel(p.mode.date)}` : `🧭 ค้น "${p.mode.query}"`;
   const body = compact<FlexNode>([
+    p.notice ? panel([bodyText(p.notice, { color: PALETTE.primaryInk })], { tone: "primary" }) : null,
     strip,
     bodyText(title, { weight: "bold", size: "md", ...(strip ? { margin: "md" } : {}) }),
     metaText(`${p.transports.length} เที่ยว`),

@@ -116,6 +116,12 @@ describe("buildTransportList", () => {
       list({ mode: { kind: "search", query: "c" }, transports: [M1, B1] }),
     ]);
   });
+
+  it("a notice is a banner above the list", () => {
+    const msg = list({ notice: "วันนี้ไม่มีการเดินทางรอบถัดไปแล้ว" });
+    expect(texts(msg)[0]).toBe("วันนี้ไม่มีการเดินทางรอบถัดไปแล้ว");
+    expectCardContract(msg);
+  });
 });
 
 describe("buildTransportDetail", () => {

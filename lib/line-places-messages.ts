@@ -2,7 +2,7 @@
 import type { Trip } from "@/lib/models/types";
 import { compact, postbackAction, flexMessage, textMessage, quickReply, type FlexNode } from "@/lib/line-flex";
 import { PALETTE } from "@/lib/line-palette";
-import { actionStack, bodyText, heroText, linkText, metaText, primaryButton, secondaryButton, shell } from "@/lib/line-card-kit";
+import { actionStack, bodyText, heroText, linkText, metaText, panel, primaryButton, secondaryButton, shell } from "@/lib/line-card-kit";
 import { mapButtons } from "@/lib/line-maps";
 import {
   countPlaces, describePlaceFilter, encodePlaceFilter, filterPlaces, isPlaceFiltered, paginatePlaces, placeMapsQuery,
@@ -19,7 +19,7 @@ function filterData(kind: PlaceKind, f: PlaceFilter): Record<string, string | un
   return { k: kind, f: encodePlaceFilter(f) || undefined, q: f.query || undefined };
 }
 
-export function buildPlaceBubble(origin: string, p: Place): FlexNode {
+export function buildPlaceBubble(origin: string, p: Place, notice?: string): FlexNode {
   const photo = p.photoIds[0];
   const badge = joinParts([p.starred ? `⭐ ${starLabel(p.kind)}` : null, p.visited ? "✓ ไปแล้ว" : null]) || undefined;
   const name = !photo && badge ? `${p.name}  ${badge}` : p.name;
@@ -31,6 +31,7 @@ export function buildPlaceBubble(origin: string, p: Place): FlexNode {
     size: "kilo",
     image: photo ? zoomHero({ origin, photoId: photo, badge }) : undefined,
     body: [
+      notice ? panel([bodyText(notice, { color: PALETTE.primaryInk })], { tone: "primary" }) : null,
       heroText(name || "(ไม่มีชื่อ)", { size: "lg", maxLines: 2, color: p.visited ? PALETTE.muted : PALETTE.text }),
       bodyText(line || null, { color: PALETTE.muted }),
       metaText(p.note || null, { maxLines: 3 }),
@@ -46,8 +47,8 @@ export function buildPlaceBubble(origin: string, p: Place): FlexNode {
   });
 }
 
-export function buildSinglePlaceMessage(origin: string, p: Place): FlexNode {
-  return flexMessage(truncate(p.name || PLACE_KIND_META[p.kind].title, 400), { type: "carousel", contents: [buildPlaceBubble(origin, p)] });
+export function buildSinglePlaceMessage(origin: string, p: Place, notice?: string): FlexNode {
+  return flexMessage(truncate(p.name || PLACE_KIND_META[p.kind].title, 400), { type: "carousel", contents: [buildPlaceBubble(origin, p, notice)] });
 }
 
 function headerBubble(kind: PlaceKind, all: Place[], matched: Place[], f: PlaceFilter): FlexNode {

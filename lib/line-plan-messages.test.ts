@@ -211,6 +211,15 @@ describe("buildPlanOverview", () => {
     expect(texts(msg)).toContain(`${thaiDateLabel("2026-11-20")} ยังไม่มีแพลน`);
     expect(actions(msg).find((a) => a.label === "เปิดแอป")?.uri).toBe(BASE.appUrl);
   });
+
+  it("a notice is a banner on top of the card (one message)", () => {
+    const msg = buildPlanOverview({ ...BASE, items: ITEMS, notice: "วันนี้มี 4 รายการ" });
+    const t = texts(msg);
+    expect(t[0]).toBe("วันนี้มี 4 รายการ");
+    expect(t).toContain("แผนหลัก · 4 รายการ");
+    expectCardContract(msg);
+    expect(texts(buildPlanOverview({ ...BASE, items: ITEMS })).includes("วันนี้มี 4 รายการ")).toBe(false);
+  });
 });
 
 describe("buildDayPicker", () => {
