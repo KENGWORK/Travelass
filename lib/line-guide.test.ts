@@ -2,6 +2,7 @@
 import { describe, it, expect } from "vitest";
 import * as router from "./line-router";
 import { GUIDE_KEYWORDS, GUIDE_TOPICS, buildGuideMessage, matchGuide, topicFromId, type GuideTopic } from "./line-guide";
+import { expectCardContract } from "./line-card-contract";
 import { actions, findNode, hasEmptyText, walk, type Node } from "./line-test-helpers";
 
 const ids = GUIDE_TOPICS.map((t) => t.id);
@@ -133,5 +134,14 @@ describe("keyword coverage: every command word the router knows is in the guide"
     for (const [name, words] of [...lists, ["GUIDE_KEYWORDS", GUIDE_KEYWORDS] as [string, readonly string[]]]) {
       for (const w of words) expect({ name, w, found: text.includes(w) }).toEqual({ name, w, found: true });
     }
+  });
+});
+
+describe("guide card contract", () => {
+  it("every topic bubble and the carousel satisfy the rules; the first try/copy button is the only primary", () => {
+    expectCardContract(buildGuideMessage(null));
+    for (const t of GUIDE_TOPICS) expectCardContract(buildGuideMessage(t.id));
+    const plan = JSON.stringify(buildGuideMessage("plan"));
+    expect(plan.match(/"style":"primary"/g)).toHaveLength(1);
   });
 });

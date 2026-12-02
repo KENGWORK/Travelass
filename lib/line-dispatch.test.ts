@@ -23,6 +23,7 @@ import type { Trip, LineSession } from "@/lib/models/types";
 import { encodePostback, textMessage, type FlexNode } from "@/lib/line-flex";
 import { HINT_TEXT, NO_TRIP_TEXT } from "@/lib/line-menu";
 import { buildGuideMessage } from "@/lib/line-guide";
+import { actionsOf } from "./line-view.test-helpers";
 
 const TRIP: Trip = {
   id: "t1", name: "ฮ่องกง", destination: "Hong Kong", start_date: "2026-11-19", end_date: "2026-11-24",
@@ -177,6 +178,24 @@ describe("postbacks", () => {
     expect(booking.handleRoute).toHaveBeenCalledWith(ctx, { kind: "booking", rest: "รถ 50" });
   });
 
+  it("an amb_expense / amb_go tap older than 10 minutes is refused with the stale line", async () => {
+    const old = (NOW.getTime() - 11 * 60 * 1000).toString(36);
+    const a = ctxFor(postbackEvent({ a: "amb_expense", ts: old, q: "ตั๋วรถ 50" }));
+    await dispatchEvent(a);
+    expect(expense.handleRoute).not.toHaveBeenCalled();
+    expect(a.reply).toHaveBeenCalledWith([textMessage("ปุ่มนี้หมดอายุแล้ว")]);
+    const b = ctxFor(postbackEvent({ a: "amb_go", t: "booking", ts: old, q: "ตั๋วรถ 50" }));
+    await dispatchEvent(b);
+    expect(booking.handleRoute).not.toHaveBeenCalled();
+  });
+
+  it("a fresh stamped tap still works", async () => {
+    const fresh = (NOW.getTime() - 60 * 1000).toString(36);
+    const ctx = ctxFor(postbackEvent({ a: "amb_expense", ts: fresh, q: "ตั๋วรถ 50" }));
+    await dispatchEvent(ctx);
+    expect(expense.handleRoute).toHaveBeenCalledWith(ctx, { kind: "expense_new", text: "ตั๋วรถ 50" });
+  });
+
   it("amb_go with a bad target does nothing", async () => {
     const ctx = ctxFor(postbackEvent({ a: "amb_go", t: "nope", q: "x" }));
     await dispatchEvent(ctx);
@@ -266,8 +285,8 @@ describe("text", () => {
     const ctx = ctxFor(textEvent("ตั๋วรถ 50"));
     await dispatchEvent(ctx);
     const [msgs] = vi.mocked(ctx.reply).mock.calls[0] as [FlexNode[]];
-    expect(msgs[0].type).toBe("text");
-    expect(((msgs[0].quickReply as FlexNode).items as unknown[]).length).toBe(2);
+    expect(msgs[0].type).toBe("flex");
+    expect(actionsOf(msgs[0]).filter((a) => a.type === "postback")).toHaveLength(2);
     expect(booking.handleRoute).not.toHaveBeenCalled();
   });
 

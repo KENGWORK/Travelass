@@ -1,4 +1,5 @@
-import { CLAY, txt, compact, flexMessage, textMessage, quickReply, postbackAction, type FlexNode } from "@/lib/line-flex";
+import { flexMessage, postbackAction, type FlexNode } from "@/lib/line-flex";
+import { actionStack, bodyText, headerBar, heroText, metaText, primaryButton, secondaryButton, shell } from "@/lib/line-card-kit";
 import type { Route } from "@/lib/line-router";
 import { topicFromId } from "@/lib/line-guide";
 
@@ -19,66 +20,27 @@ export const MENU_SHORTCUTS: { label: string; data: Record<string, string> }[] =
   { label: "🚌 การเดินทาง", data: { a: "menu_go", t: "transport" } },
 ];
 
-function header(title: string): FlexNode {
-  return {
-    type: "box",
-    layout: "vertical",
-    backgroundColor: CLAY.coral,
-    paddingAll: "14px",
-    contents: compact([txt(title, { weight: "bold", size: "lg", color: "#FFFFFF" })]),
-  };
-}
-
 function expenseBubble(): FlexNode {
-  return {
-    type: "bubble",
+  return shell({
     size: "kilo",
-    header: header("💸 บันทึกค่าใช้จ่าย"),
-    body: {
-      type: "box",
-      layout: "vertical",
-      spacing: "sm",
-      backgroundColor: CLAY.cream,
-      paddingAll: "16px",
-      contents: compact([
-        txt("พิมพ์ยอด + รายละเอียด เช่น", { size: "sm", color: CLAY.muted }),
-        txt("120 บาท ข้าว หาร", { size: "md", weight: "bold", color: CLAY.ink }),
-        txt("500 บาท เซเว่น ฝาก 20", { size: "md", weight: "bold", color: CLAY.ink }),
-        txt("📸 หรือส่งรูปสลิปมาได้เลย", { size: "sm", color: CLAY.ink, margin: "md" }),
-        txt("คำสั่ง: ทำต่อ · แก้ล่าสุด · ยกเลิก", { size: "sm", color: CLAY.muted, margin: "md" }),
-      ]),
-    },
-    footer: {
-      type: "box",
-      layout: "vertical",
-      paddingAll: "12px",
-      contents: [
-        { type: "button", style: "secondary", height: "sm", color: CLAY.card, action: postbackAction("📖 คู่มือการใช้งาน", { a: "menu_go", t: "guide" }) },
-      ],
-    },
-  };
+    header: headerBar("💸 บันทึกค่าใช้จ่าย"),
+    body: [
+      metaText("พิมพ์ยอด + รายละเอียด เช่น"),
+      heroText("120 บาท ข้าว หาร", { size: "md" }),
+      heroText("500 บาท เซเว่น ฝาก 20", { size: "md" }),
+      bodyText("📸 หรือส่งรูปสลิปมาได้เลย", { margin: "md" }),
+      metaText("คำสั่ง: ทำต่อ · แก้ล่าสุด · ยกเลิก", { margin: "md" }),
+    ],
+    footer: actionStack({ secondary: [secondaryButton(postbackAction("📖 คู่มือการใช้งาน", { a: "menu_go", t: "guide" }))] }),
+  });
 }
 
 function viewBubble(): FlexNode {
-  return {
-    type: "bubble",
+  return shell({
     size: "kilo",
-    header: header("🔎 ดูข้อมูล"),
-    body: {
-      type: "box",
-      layout: "vertical",
-      spacing: "sm",
-      backgroundColor: CLAY.cream,
-      paddingAll: "12px",
-      contents: MENU_SHORTCUTS.map((s) => ({
-        type: "button",
-        style: "secondary",
-        height: "sm",
-        color: CLAY.card,
-        action: postbackAction(s.label, s.data, s.label),
-      })),
-    },
-  };
+    header: headerBar("🔎 ดูข้อมูล"),
+    body: actionStack({ secondary: MENU_SHORTCUTS.map((s) => secondaryButton(postbackAction(s.label, s.data, s.label))) }),
+  });
 }
 
 export function buildMenuMessage(): FlexNode {
@@ -103,12 +65,17 @@ export function menuGoRoute(data: Record<string, string>): Route | null {
 const AMBIGUITY_QUESTION = { booking: "ค้นการจอง", places: "ค้นร้าน/ที่เที่ยว", transport: "ดูการเดินทาง" } as const;
 const AMBIGUITY_BUTTON = { booking: "🎫 ค้นการจอง", places: "🍜 ค้นร้าน/ที่เที่ยว", transport: "🚌 ดูการเดินทาง" } as const;
 
-export function buildAmbiguityMessage(target: "booking" | "places" | "transport", text: string): FlexNode {
-  return textMessage(
-    `บันทึกค่าใช้จ่าย หรือ ${AMBIGUITY_QUESTION[target]}?`,
-    quickReply([
-      { label: "💸 บันทึกค่าใช้จ่าย", data: { a: "amb_expense", q: text } },
-      { label: AMBIGUITY_BUTTON[target], data: { a: "amb_go", t: target, q: text } },
-    ]),
+export function buildAmbiguityMessage(target: "booking" | "places" | "transport", text: string, now?: Date): FlexNode {
+  const question = `บันทึกค่าใช้จ่าย หรือ ${AMBIGUITY_QUESTION[target]}?`;
+  const ts = now ? now.getTime().toString(36) : undefined; // lets dispatch expire an old card
+  const expense = postbackAction("💸 บันทึกค่าใช้จ่าย", { a: "amb_expense", ts, q: text }, "💸 บันทึกค่าใช้จ่าย");
+  const go = postbackAction(AMBIGUITY_BUTTON[target], { a: "amb_go", t: target, ts, q: text }, AMBIGUITY_BUTTON[target]);
+  return flexMessage(
+    question,
+    shell({
+      size: "kilo",
+      body: [heroText(question, { size: "md" })],
+      footer: actionStack({ primary: primaryButton(expense), secondary: [secondaryButton(go)] }),
+    }),
   );
 }

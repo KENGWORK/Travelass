@@ -1,7 +1,9 @@
 // lib/line-guide.ts
 // คู่มือการใช้งาน: static help cards. Pure. Imports only the flex / text
 // helpers (the router and the menu import THIS file).
-import { CLAY, clipboardAction, compact, flexMessage, messageAction, postbackAction, txt, type FlexNode } from "@/lib/line-flex";
+import { clipboardAction, compact, flexMessage, messageAction, postbackAction, type FlexNode } from "@/lib/line-flex";
+import { actionStack, bodyText, headerBar, linkText, metaText, primaryButton, secondaryButton, shell } from "@/lib/line-card-kit";
+import { PALETTE } from "@/lib/line-palette";
 import { matchKeyword } from "@/lib/line-text";
 
 export type GuideTopic = "expense" | "plan" | "booking" | "places" | "info" | "transport" | "other";
@@ -135,76 +137,47 @@ export function matchGuide(text: string): { topic: GuideTopic | null } | null {
   return { topic: topic?.id ?? null };
 }
 
-function header(title: string): FlexNode {
-  return {
-    type: "box",
-    layout: "vertical",
-    backgroundColor: CLAY.coral,
-    paddingAll: "14px",
-    contents: compact<FlexNode>([txt(title, { weight: "bold", size: "lg", color: "#FFFFFF" })]),
-  };
-}
-
-const button = (action: FlexNode, style: "secondary" | "link" = "secondary"): FlexNode => ({
-  type: "button", style, height: "sm", ...(style === "secondary" ? { color: CLAY.card } : {}), action,
-});
-
 function commandRow(cmd: string, does: string): FlexNode {
   return {
     type: "box",
     layout: "horizontal",
     spacing: "sm",
-    contents: compact<FlexNode>([
-      txt(cmd, { size: "sm", weight: "bold", color: CLAY.ink, flex: 5 }),
-      txt(does, { size: "sm", color: CLAY.muted, flex: 5 }),
-    ]),
+    contents: compact<FlexNode>([bodyText(cmd, { weight: "bold", flex: 5 }), bodyText(does, { color: PALETTE.muted, flex: 5 })]),
   };
 }
 
 function topicBubble(t: GuideTopicData, withContentsButton: boolean): FlexNode {
-  const buttons = compact<FlexNode>([
-    ...t.tries.map((x) => button(messageAction(x.label, x.text))),
-    t.copy ? button(clipboardAction("คัดลอกตัวอย่าง", t.copy)) : null,
-    withContentsButton ? button(postbackAction("📖 สารบัญคู่มือ", { a: "menu_go", t: "guide" }), "link") : null,
+  // The first try (or the copy button for the expense topic) is the one primary action.
+  const ctas = compact<FlexNode>([
+    ...t.tries.map((x) => messageAction(x.label, x.text)),
+    t.copy ? clipboardAction("คัดลอกตัวอย่าง", t.copy) : null,
   ]);
-  return {
-    type: "bubble",
+  return shell({
     size: "kilo",
-    header: header(t.title),
-    body: {
-      type: "box",
-      layout: "vertical",
-      spacing: "sm",
-      backgroundColor: CLAY.cream,
-      paddingAll: "14px",
-      contents: compact<FlexNode>([
-        txt("พิมพ์ → ได้อะไร", { size: "xs", color: CLAY.muted }),
-        ...t.commands.map((c) => commandRow(c.cmd, c.does)),
-        txt("ตัวอย่าง", { size: "xs", color: CLAY.muted, margin: "md" }),
-        ...t.examples.map((x) => txt(x, { size: "sm", color: CLAY.ink })),
-      ]),
-    },
-    ...(buttons.length > 0 ? { footer: { type: "box", layout: "vertical", spacing: "sm", paddingAll: "10px", contents: buttons } } : {}),
-  };
+    header: headerBar(t.title),
+    body: [
+      metaText("พิมพ์ → ได้อะไร"),
+      ...t.commands.map((c) => commandRow(c.cmd, c.does)),
+      metaText("ตัวอย่าง", { margin: "md" }),
+      ...t.examples.map((x) => bodyText(x)),
+    ],
+    footer: actionStack({
+      primary: ctas[0] ? primaryButton(ctas[0]) : null,
+      secondary: ctas.slice(1).map(secondaryButton),
+      links: [withContentsButton ? linkText(postbackAction("📖 สารบัญคู่มือ", { a: "menu_go", t: "guide" })) : null],
+    }),
+  });
 }
 
 function contentsBubble(): FlexNode {
-  return {
-    type: "bubble",
+  return shell({
     size: "kilo",
-    header: header("📖 คู่มือการใช้งาน"),
-    body: {
-      type: "box",
-      layout: "vertical",
-      spacing: "sm",
-      backgroundColor: CLAY.cream,
-      paddingAll: "12px",
-      contents: compact<FlexNode>([
-        txt("เลือกหัวข้อ หรือเลื่อนดูทีละใบ →", { size: "sm", color: CLAY.muted }),
-        ...GUIDE_TOPICS.map((t) => button(postbackAction(t.title, { a: "menu_go", t: "guide", q: t.id }))),
-      ]),
-    },
-  };
+    header: headerBar("📖 คู่มือการใช้งาน"),
+    body: [
+      metaText("เลือกหัวข้อ หรือเลื่อนดูทีละใบ →"),
+      ...GUIDE_TOPICS.map((t) => secondaryButton(postbackAction(t.title, { a: "menu_go", t: "guide", q: t.id }))),
+    ],
+  });
 }
 
 export function buildGuideMessage(topic: GuideTopic | null): FlexNode {

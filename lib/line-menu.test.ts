@@ -8,7 +8,10 @@ import {
   menuGoRoute,
   buildAmbiguityMessage,
 } from "./line-menu";
-import { decodePostback, type FlexNode } from "./line-flex";
+import { type FlexNode } from "./line-flex";
+import { actions, texts } from "./line-test-helpers";
+import { expectCardContract } from "./line-card-contract";
+import { actionsOf } from "./line-view.test-helpers";
 
 describe("copy", () => {
   it("uses the exact spec wording", () => {
@@ -37,20 +40,23 @@ describe("buildMenuMessage", () => {
 
   it("bubble 1 has the คู่มือการใช้งาน button (menu_go → guide)", () => {
     const bubble1 = (carousel.contents as FlexNode[])[0];
-    const footerButtons = ((bubble1.footer as FlexNode).contents as FlexNode[]).filter((n) => n.type === "button");
-    expect(footerButtons).toHaveLength(1);
-    const action = footerButtons[0].action as FlexNode;
-    expect(action.label).toBe("📖 คู่มือการใช้งาน");
-    expect(decodePostback(action.data as string)).toEqual({ a: "menu_go", t: "guide" });
+    const acts = actions(bubble1.footer);
+    expect(acts).toHaveLength(1);
+    expect(acts[0].label).toBe("📖 คู่มือการใช้งาน");
+    expect(acts[0].data).toEqual({ a: "menu_go", t: "guide" });
   });
 
-  it("bubble 2 has one menu_go postback button per shortcut", () => {
+  it("bubble 2 has one menu_go postback button per shortcut, two per row", () => {
     const bubble2 = (carousel.contents as FlexNode[])[1];
-    const buttons = ((bubble2.body as FlexNode).contents as FlexNode[]).filter((n) => n.type === "button");
-    expect(buttons).toHaveLength(8);
-    const datas = buttons.map((b) => decodePostback((b.action as FlexNode).data as string));
-    expect(datas.every((d) => d.a === "menu_go")).toBe(true);
-    expect(datas.map((d) => d.t)).toEqual(["plan", "plan", "booking", "places", "places", "info", "notes", "transport"]);
+    const acts = actions(bubble2);
+    expect(acts).toHaveLength(8);
+    expect(acts.every((a) => a.data.a === "menu_go")).toBe(true);
+    expect(acts.map((a) => a.data.t)).toEqual(["plan", "plan", "booking", "places", "places", "info", "notes", "transport"]);
+    expect(JSON.stringify(bubble2)).not.toContain('"style":"primary"');
+  });
+
+  it("meets the card contract", () => {
+    expectCardContract(msg);
   });
 
   it("has no empty text nodes", () => {
@@ -85,26 +91,34 @@ describe("menuGoRoute", () => {
 });
 
 describe("buildAmbiguityMessage", () => {
-  it("asks expense-or-command with two postback quick replies", () => {
+  it("is a card asking expense-or-command: expense is primary, the command is secondary", () => {
     const msg = buildAmbiguityMessage("booking", "ตั๋วรถ 50");
-    expect(msg.type).toBe("text");
-    expect(msg.text).toBe("บันทึกค่าใช้จ่าย หรือ ค้นการจอง?");
-    const items = (msg.quickReply as FlexNode).items as FlexNode[];
-    expect(items).toHaveLength(2);
-    const [expense, go] = items.map((i) => decodePostback((i.action as FlexNode).data as string));
-    expect(expense).toEqual({ a: "amb_expense", q: "ตั๋วรถ 50" });
-    expect(go).toEqual({ a: "amb_go", t: "booking", q: "ตั๋วรถ 50" });
-    expect((items[0].action as FlexNode).label).toBe("💸 บันทึกค่าใช้จ่าย");
+    expect(msg.type).toBe("flex");
+    expect(texts(msg)).toContain("บันทึกค่าใช้จ่าย หรือ ค้นการจอง?");
+    const acts = actions(msg);
+    expect(acts).toHaveLength(2);
+    expect(acts[0].data).toEqual({ a: "amb_expense", q: "ตั๋วรถ 50" });
+    expect(acts[1].data).toEqual({ a: "amb_go", t: "booking", q: "ตั๋วรถ 50" });
+    expect(acts[0].label).toBe("💸 บันทึกค่าใช้จ่าย");
+    expect(JSON.stringify(msg).match(/"style":"primary"/g)).toHaveLength(1);
+    expectCardContract(msg);
   });
 
   it("words the question per target", () => {
-    expect(buildAmbiguityMessage("places", "กินข้าว 120").text).toBe("บันทึกค่าใช้จ่าย หรือ ค้นร้าน/ที่เที่ยว?");
-    expect(buildAmbiguityMessage("transport", "เดินทาง 2 ทุ่ม").text).toBe("บันทึกค่าใช้จ่าย หรือ ดูการเดินทาง?");
+    expect(texts(buildAmbiguityMessage("places", "กินข้าว 120"))).toContain("บันทึกค่าใช้จ่าย หรือ ค้นร้าน/ที่เที่ยว?");
+    expect(texts(buildAmbiguityMessage("transport", "เดินทาง 2 ทุ่ม"))).toContain("บันทึกค่าใช้จ่าย หรือ ดูการเดินทาง?");
   });
 
   it("keeps postback data within 300 chars for long messages", () => {
     const msg = buildAmbiguityMessage("booking", "ตั๋วรถไฟความเร็วสูง 50 ".repeat(20));
-    const items = (msg.quickReply as FlexNode).items as FlexNode[];
-    for (const i of items) expect(((i.action as FlexNode).data as string).length).toBeLessThanOrEqual(300);
+    for (const a of actionsOf(msg)) expect(String(a.data).length).toBeLessThanOrEqual(300);
+    expectCardContract(msg);
+  });
+
+  it("stamps both postbacks with the send time when given a clock, and nothing otherwise", () => {
+    const now = new Date("2026-11-21T03:00:00Z");
+    const stamped = actions(buildAmbiguityMessage("booking", "ตั๋วรถ 50", now));
+    expect(stamped.map((a) => a.data.ts)).toEqual([now.getTime().toString(36), now.getTime().toString(36)]);
+    expect(actions(buildAmbiguityMessage("booking", "ตั๋วรถ 50")).every((a) => a.data.ts === undefined)).toBe(true);
   });
 });

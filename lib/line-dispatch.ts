@@ -86,6 +86,16 @@ function postbackHandler(a: string): ((ctx: HandlerCtx, data: PostbackData) => P
   return null;
 }
 
+const AMB_TTL_MS = 10 * 60 * 1000;
+
+// An ambiguity card can be tapped long after it was sent; an old one must not start a surprise draft.
+// A card without ts (sent before this change) never expires. Double taps inside the window are
+// already safe: the second expense tap finds the draft pending and becomes the conflict prompt.
+function ambExpired(data: PostbackData, now: Date): boolean {
+  const ts = parseInt(data.ts ?? "", 36);
+  return Number.isFinite(ts) && now.getTime() - ts > AMB_TTL_MS;
+}
+
 async function dispatchPostback(base: BaseCtx, withTrip: WithTrip, data: PostbackData): Promise<void> {
   const a = data.a ?? "";
 
@@ -99,12 +109,20 @@ async function dispatchPostback(base: BaseCtx, withTrip: WithTrip, data: Postbac
     return;
   }
   if (a === "amb_expense") {
+    if (ambExpired(data, base.now)) {
+      await base.reply([textMessage("ปุ่มนี้หมดอายุแล้ว")]);
+      return;
+    }
     const q = data.q ?? "";
     const session = await readFlowSession(base.userKey, base.now);
     await routeTo(base, withTrip, session ? { kind: "flow_conflict", text: q } : { kind: "expense_new", text: q });
     return;
   }
   if (a === "amb_go") {
+    if (ambExpired(data, base.now)) {
+      await base.reply([textMessage("ปุ่มนี้หมดอายุแล้ว")]);
+      return;
+    }
     if (isAmbiguousTarget(data.t)) await routeTo(base, withTrip, commandRoute(data.t, data.q ?? ""));
     return;
   }
@@ -143,7 +161,7 @@ async function routeTo(base: BaseCtx, withTrip: WithTrip, route: Route): Promise
 
   switch (route.kind) {
     case "ambiguous":
-      await ctx.reply([buildAmbiguityMessage(route.target, route.text)]);
+      await ctx.reply([buildAmbiguityMessage(route.target, route.text, ctx.now)]);
       return;
     case "flow_answer":
     case "expense_new":
