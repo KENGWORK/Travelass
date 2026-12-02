@@ -26,7 +26,7 @@ describe("txt / compact", () => {
   });
 
   it("builds a wrapping text node and merges options", () => {
-    expect(txt("สวัสดี", { size: "sm", color: CLAY.ink })).toEqual({ type: "text", text: "สวัสดี", wrap: true, size: "sm", color: "#5B4636" });
+    expect(txt("สวัสดี", { size: "sm", color: CLAY.ink })).toEqual({ type: "text", text: "สวัสดี", wrap: true, size: "sm", color: "#302a3d" });
   });
 
   it("compact drops null/undefined/false", () => {

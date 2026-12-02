@@ -1,12 +1,8 @@
 // Flex Message building blocks shared by every LINE feature. Pure.
-// Flex has no box-shadow, so the "clay" look is a cream base + white cards +
-// big radii (same palette as the existing slip confirmation card).
+// Colors live in lib/line-palette.ts (web app "Pastel Pop"); CLAY is a deprecated alias of it.
+import { CLAY } from "@/lib/line-palette";
 
-export const CLAY = {
-  cream: "#FFF3E8", card: "#FFFFFF", coral: "#F97362", peach: "#F5B78F",
-  ink: "#5B4636", muted: "#8A7968", line: "#EADBCB",
-  doneBg: "#E6F4EA", doneInk: "#2E7D4F", nextBg: "#E3F0FB", nextInk: "#1E5FA8", grayInk: "#A89A8C",
-} as const;
+export { CLAY };
 
 export type FlexNode = Record<string, unknown>;
 
