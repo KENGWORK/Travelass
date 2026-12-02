@@ -1,7 +1,9 @@
 // lib/line-plan-messages.test.ts
 import { describe, it, expect } from "vitest";
 import type { Booking, DayPlan, ItineraryItem, Transport } from "@/lib/models/types";
-import { CLAY, imageUrl } from "@/lib/line-flex";
+import { imageUrl } from "@/lib/line-flex";
+import { PALETTE } from "@/lib/line-palette";
+import { expectCardContract } from "@/lib/line-card-contract";
 import { thaiDateLabel } from "@/lib/line-date";
 import {
   buildPlanOverview,
@@ -94,19 +96,39 @@ describe("buildPlanOverview", () => {
     expect(hasEmptyText(buildPlanOverview(BASE))).toBe(false);
   });
 
-  it("colors rows by status and marks the next item", () => {
+  it("marks the next item with a tinted row + badge, mutes done/skipped rows and strikes them", () => {
     const msg = buildPlanOverview({ ...BASE, items: ITEMS, nextIndex: 1 });
     const a = rowFor(msg, "a")!;
-    expect(a.backgroundColor).toBe(CLAY.doneBg);
+    expect(a.backgroundColor).toBeUndefined();
     expect(texts(a)).toContain("✓");
+    expect(findNode(a, (n) => n.text === "Breakfast")).toMatchObject({ color: PALETTE.muted, decoration: "line-through" });
+    expect(findNode(a, (n) => n.text === "✓")?.color).toBe(PALETTE.successInk);
     const b = rowFor(msg, "b")!;
-    expect(b.backgroundColor).toBe(CLAY.nextBg);
+    expect(b.backgroundColor).toBe(PALETTE.primarySoft);
     expect(texts(b)).toContain("ต่อไป");
     const c = rowFor(msg, "c")!;
     expect(texts(c)).toEqual(expect.arrayContaining(["ข้าม", "⏭"]));
     expect(findNode(c, (n) => n.text === "Shopping")?.decoration).toBe("line-through");
     const d = rowFor(msg, "d")!;
     expect(texts(d)).toEqual(expect.arrayContaining(["ย้ายไป 21/11", "➡️"]));
+  });
+
+  it("today: a ต่อไป strip with the countdown, next time and title sits on top", () => {
+    const msg = buildPlanOverview({ ...BASE, items: ITEMS, nextIndex: 1, nowHHMM: "10:35" });
+    const t = texts(msg);
+    expect(t).toContain("ต่อไป · อีก 25 นาที");
+    expect(t).toContain("11:00 Peak Tram");
+    expect(t.indexOf("ต่อไป · อีก 25 นาที")).toBeLessThan(t.indexOf(`📅 วันที่ 2 · ${thaiDateLabel("2026-11-20")}`));
+    expect(texts(buildPlanOverview({ ...BASE, items: ITEMS, nextIndex: 1, nowHHMM: "11:00" }))).toContain("ต่อไป · ตอนนี้");
+    expect(texts(buildPlanOverview({ ...BASE, items: ITEMS, nextIndex: 1 }))).toContain("ต่อไป");
+    expect(texts(buildPlanOverview({ ...BASE, items: ITEMS })).some((s) => s.startsWith("ต่อไป ·"))).toBe(false);
+  });
+
+  it("at most one primary button even when ดูต่อ and แพลนพรุ่งนี้ both apply", () => {
+    const many = Array.from({ length: 20 }, (_, i) => item({ id: `i${i}`, status: "done", time: "08:00" }));
+    const msg = buildPlanOverview({ ...BASE, items: many, finished: true });
+    expect(labels(msg)).toEqual(expect.arrayContaining(["ดูต่อ", "แพลนพรุ่งนี้"]));
+    expectCardContract(msg);
   });
 
   it("row icon priority: booking, then transport, then photos", () => {
@@ -333,5 +355,23 @@ describe("buildPlanDetail", () => {
     const bare = buildPlanDetail({ ...BASE_D, item: item({ id: "z", title: "X" }), index: 1, prevId: null, nextId: null });
     expect(hasEmptyText(bare)).toBe(false);
     expect(texts(bare)).toContain("1");
+  });
+
+  it("meets the card contract (one primary: ✓ เสร็จ)", () => {
+    const full = buildPlanDetail({ ...BASE_D, transport: TR, booking: BK, item: { ...IT, notes: "x".repeat(200) } });
+    expectCardContract([full, buildPlanDetail({ ...BASE_D, item: { ...IT, status: "done" } }), buildPlanDetail(BASE_D)]);
+    expect(findNode(full, (n) => n.type === "button")?.style).toBe("primary");
+    expect(labels(full)).toContain("✓ เสร็จ");
+  });
+});
+
+describe("plan card contract", () => {
+  it("overview, empty overview, pickers and album satisfy the rules", () => {
+    expectCardContract([
+      buildPlanOverview({ ...BASE, items: ITEMS, nextIndex: 1, nowHHMM: "10:35", otherPlans: [{ id: "p2", name: "ฝนตก" }] }),
+      buildPlanOverview(BASE),
+      buildPlanOverview({ ...BASE, items: ITEMS, isAlt: true, planId: "p2", planName: "ฝนตก" }),
+      albumMessage({ origin: "https://app.test", photoIds: ["a", "b"], title: "Peak", moreUrl: "https://app.test/x" }),
+    ]);
   });
 });

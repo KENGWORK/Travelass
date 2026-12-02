@@ -40,7 +40,7 @@ describe("mapButtons", () => {
   it("returns Google + Amap search buttons for a query", () => {
     const buttons = mapButtons({ query: "Mong Kok" });
     expect(buttons).toHaveLength(2);
-    expect(buttons.every((b) => b.type === "button")).toBe(true);
+    expect(buttons.every((b) => (b.action as { type: string }).type === "uri")).toBe(true);
     expect(labelOf(buttons[0])).toBe("Google Maps");
     expect(uriOf(buttons[0])).toBe(googleSearchUrl("Mong Kok"));
     expect(labelOf(buttons[1])).toBe("高德 Amap");

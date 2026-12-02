@@ -104,6 +104,7 @@ function overviewMessage(ctx: HandlerCtx, L: Loaded, date: string, planId: strin
     items,
     nextIndex: live ? nextItemIndex(items, L.now) : null,
     finished: live && isDayFinished(items, L.now),
+    nowHHMM: live ? L.now : undefined,
     page,
   });
 }

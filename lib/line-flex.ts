@@ -1,6 +1,7 @@
 // Flex Message building blocks shared by every LINE feature. Pure.
 // Colors live in lib/line-palette.ts (web app "Pastel Pop"); CLAY is a deprecated alias of it.
 import { CLAY } from "@/lib/line-palette";
+import { heroText, metaText, primaryButton, shell } from "@/lib/line-card-kit";
 
 export { CLAY };
 
@@ -94,39 +95,20 @@ export function imageUrl(origin: string, photoId: string): string {
 }
 
 function photoBubble(url: string, caption: string): FlexNode {
-  return {
-    type: "bubble",
+  return shell({
     size: "kilo",
-    hero: { type: "image", url, size: "full", aspectRatio: "1:1", aspectMode: "cover", action: uriAction("ดูรูป", url) },
-    body: {
-      type: "box",
-      layout: "vertical",
-      paddingAll: "10px",
-      backgroundColor: CLAY.cream,
-      contents: compact([txt(caption, { size: "xs", color: CLAY.muted, align: "center" })]),
-    },
-  };
+    image: { type: "image", url, size: "full", aspectRatio: "1:1", aspectMode: "cover", action: uriAction("ดูรูป", url) },
+    body: [metaText(caption, { align: "center" })],
+  });
 }
 
 function moreBubble(message: string, moreUrl: string): FlexNode {
-  return {
-    type: "bubble",
+  return shell({
     size: "kilo",
     action: uriAction("เปิดแอป", moreUrl),
-    body: {
-      type: "box",
-      layout: "vertical",
-      justifyContent: "center",
-      paddingAll: "20px",
-      backgroundColor: CLAY.cream,
-      contents: compact([txt(message, { weight: "bold", color: CLAY.ink, align: "center" })]),
-    },
-    footer: {
-      type: "box",
-      layout: "vertical",
-      contents: [{ type: "button", style: "primary", color: CLAY.peach, height: "sm", action: uriAction("เปิดแอป", moreUrl) }],
-    },
-  };
+    body: [heroText(message, { size: "md", align: "center" })],
+    footer: [primaryButton(uriAction("เปิดแอป", moreUrl))],
+  });
 }
 
 export function buildPhotoAlbum(p: { origin: string; photoIds: string[]; title: string; moreUrl: string }): FlexNode {

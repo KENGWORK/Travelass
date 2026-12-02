@@ -1,4 +1,5 @@
 import { uriAction, type FlexNode } from "@/lib/line-flex";
+import { secondaryButton } from "@/lib/line-card-kit";
 
 // Map buttons for LINE cards. Google Maps doesn't work inside mainland
 // China, so every place also gets an Amap (高德) button. Pure.
@@ -24,7 +25,7 @@ export function toTravelMode(mode: string): "transit" | "driving" | "walking" {
 }
 
 function mapButton(label: string, uri: string): FlexNode {
-  return { type: "button", style: "secondary", height: "sm", action: uriAction(label, uri) };
+  return secondaryButton(uriAction(label, uri));
 }
 
 export function mapButtons(p: { query: string; mapsLink?: string; directions?: { mode: string } }): FlexNode[] {

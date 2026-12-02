@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { expectCardContract } from "./line-card-contract";
 import {
   CLAY,
   txt,
@@ -128,6 +129,11 @@ describe("buildPhotoAlbum", () => {
   it("never emits an empty text node", () => {
     const album = buildPhotoAlbum({ ...base, title: "", photoIds: ids(13) });
     expect(JSON.stringify(album)).not.toContain('"text":""');
+  });
+
+  it("meets the card contract (more bubble has the single primary button)", () => {
+    expectCardContract(flexMessage("alt", buildPhotoAlbum({ ...base, photoIds: ids(15) })));
+    expectCardContract(flexMessage("alt", buildPhotoAlbum({ ...base, photoIds: [] })));
   });
 });
 
